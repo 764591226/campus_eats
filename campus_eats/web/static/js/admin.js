@@ -1,5 +1,6 @@
-/* 管理后台：看板、菜品 / 窗口维护、评价管理。负责人：A（项目 / 产品 + UI & 文档）。
-   只调用 HTTP 接口，不在前端写业务规则；所有用户输入都用 textContent 插入。 */
+/* 管理后台：看板、菜品 / 窗口维护、评价管理。负责人：F（UI 设计师 & 文档管理工程师）。
+   只调用 HTTP 接口，不在前端写业务规则；所有用户输入都用 textContent 插入。
+   设计规范见 docs/08-UI设计规范.md；页面结构见 admin.html，接口见 docs/04-接口契约.md §3.5。 */
 const $ = (sel) => document.querySelector(sel);
 
 const OPERATOR_KEY = "campus_eats_operator";
@@ -159,12 +160,15 @@ function renderDishes() {
     const actions = el("td", "table-actions");
     const edit = el("button", "btn btn-small btn-ghost", "编辑");
     edit.type = "button";
+    edit.setAttribute("aria-label", `编辑菜品 ${dish.name}`);
     edit.addEventListener("click", () => fillDishForm(dish));
     actions.appendChild(edit);
 
     const toggle = el("button", `btn btn-small ${dish.available ? "btn-danger" : ""}`,
       dish.available ? "下架" : "上架");
     toggle.type = "button";
+    toggle.setAttribute("aria-label",
+      `${dish.available ? "下架" : "上架"}菜品 ${dish.name}`);
     toggle.addEventListener("click", () => toggleDish(dish));
     actions.appendChild(toggle);
     tr.appendChild(actions);
@@ -191,6 +195,7 @@ function renderVenues() {
     const actions = el("td", "table-actions");
     const edit = el("button", "btn btn-small btn-ghost", "编辑");
     edit.type = "button";
+    edit.setAttribute("aria-label", `编辑窗口 ${venue.name}`);
     edit.addEventListener("click", () => fillVenueForm(venue));
     actions.appendChild(edit);
     tr.appendChild(actions);
@@ -220,6 +225,8 @@ function renderReviews(reviews) {
     const actions = el("div", "table-actions");
     const del = el("button", "btn btn-small btn-danger", "删除");
     del.type = "button";
+    del.setAttribute("aria-label",
+      `删除评价：${state.dishNames.get(review.dish_id) || review.dish_id} ${review.rating} 星`);
     del.addEventListener("click", () => deleteReview(review));
     actions.appendChild(del);
     item.appendChild(actions);
