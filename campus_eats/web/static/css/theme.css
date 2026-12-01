@@ -265,6 +265,24 @@ tr:last-child td { border-bottom: none; }
 
 .hidden { display: none !important; }
 
+/* 触控目标：粗指针设备（手机 / 平板）下所有可点元素不小于 44×44px（NF-05）。
+   桌面用鼠标时保持原尺寸，不影响现有视觉。 */
+@media (pointer: coarse) {
+  .btn,
+  .chip { min-height: 44px; }
+  .nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .star-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .check { min-height: 44px; }
+  .operator-bar input { min-height: 44px; }
+}
+
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; row-gap: 8px; }
   .brand { flex: 1 1 100%; }
