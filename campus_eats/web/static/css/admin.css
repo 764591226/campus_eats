@@ -1,11 +1,11 @@
 .admin-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
-  gap: 18px;
+  gap: var(--space-5);
   align-items: start;
 }
 
-.admin-col { display: grid; gap: 18px; }
+.admin-col { display: grid; gap: var(--space-5); }
 
 .stat-grid {
   display: grid;
@@ -36,10 +36,10 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .editing-note strong { color: var(--ink); }
@@ -63,13 +63,13 @@ input.readonly {
 .stat {
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   padding: 12px 14px;
 }
 
-.stat-label { color: var(--muted); font-size: 12px; }
+.stat-label { color: var(--muted); font-size: var(--text-xs); }
 
-.stat-value { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.stat-value { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; }
 
 .top-list { display: grid; gap: 6px; margin-top: 10px; }
 
@@ -77,7 +77,7 @@ input.readonly {
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -91,7 +91,7 @@ input.readonly {
 
 .form-grid .full { grid-column: 1 / -1; }
 
-.form-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.form-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-1); }
 
 .periods { display: flex; flex-wrap: wrap; gap: 10px; }
 
@@ -109,10 +109,10 @@ input.readonly {
   justify-content: space-between;
   gap: 10px;
   align-items: baseline;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
-.review-admin-body { color: var(--muted); font-size: 13px; }
+.review-admin-body { color: var(--muted); font-size: var(--text-sm); }
 
 .table-actions { display: flex; gap: 6px; }
 
@@ -123,9 +123,9 @@ input.readonly {
   flex-wrap: wrap;
   padding: 10px 12px;
   border: 1px dashed var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
