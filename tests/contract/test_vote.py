@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from campus_eats.decision.decision_service import VoteServiceImpl
 from campus_eats.model import CampusError, ErrorCode, VoteOption, VoteStatus
 from tests.helpers import options
 
@@ -105,3 +106,88 @@ def test_list_rooms(system):
     room = make_room(system)
     rooms = system.vote.list_rooms(limit=5)
     assert [r.code for r in rooms] == [room.code]
+
+
+def make_tie(system):
+    room = make_room(system)
+    system.vote.cast_vote(room.code, "token-aaaa", "a")
+    system.vote.cast_vote(room.code, "token-bbbb", "b")
+    return room
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_extend_keeps_ballots_and_can_open_a_room_after_expiry(system):
+    room = make_tie(system)
+    system.clock.advance(room.closes_at - system.clock.now_ms())
+    extended = system.vote.extend_room(room.code, "发起人", 10)
+    assert extended.room.status == VoteStatus.OPEN
+    assert extended.room.closes_at == room.closes_at + 10 * MINUTE
+    assert extended.total_votes == 2
+    assert extended.resolution.method == "EXTEND"
+    assert extended.resolution.operator == "发起人"
+    assert extended.resolution.at == system.clock.now_ms()
+    changed = system.vote.cast_vote(room.code, "token-bbbb", "a")
+    assert changed.total_votes == 2 and changed.winners == ("a",)
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_extending_a_long_expired_room_gives_voters_the_full_window(system):
+    room = make_tie(system)
+    system.clock.advance(90 * MINUTE)
+    extended = system.vote.extend_room(room.code, "发起人", 10)
+    assert extended.room.closes_at == system.clock.now_ms() + 10 * MINUTE
+    assert system.vote.get_room(room.code).room.status == VoteStatus.OPEN
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_rematch_starts_empty_room_with_tied_options_and_records_link(system):
+    room = make_tie(system)
+    system.vote.close_room(room.code, "发起人")
+    previous = system.vote.rematch(room.code, "发起人")
+    assert previous.room.status == VoteStatus.CLOSED and previous.total_votes == 2
+    assert previous.resolution.method == "REMATCH"
+    assert previous.resolution.new_room_code != room.code
+    fresh = VoteServiceImpl(system.repo, system.clock)
+    assert fresh.get_room(room.code) == previous
+    following = fresh.get_room(previous.resolution.new_room_code)
+    assert following.room.status == VoteStatus.OPEN
+    assert tuple(t.option_id for t in following.tallies) == ("a", "b")
+    assert following.total_votes == 0
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_random_tiebreak_records_result_and_rejects_repeat_without_changing_votes(system):
+    room = make_tie(system)
+    closed = system.vote.close_room(room.code, "发起人")
+    result = system.vote.tiebreak(room.code, "发起人", method="RANDOM")
+    assert result.tallies == closed.tallies and result.total_votes == closed.total_votes
+    assert result.winners == closed.winners and result.tie
+    assert result.resolution.method == "RANDOM"
+    assert result.resolution.decided_option_id in closed.winners
+    fresh = VoteServiceImpl(system.repo, system.clock)
+    assert fresh.get_room(room.code) == result
+    with pytest.raises(CampusError) as exc:
+        fresh.rematch(room.code, "发起人")
+    assert exc.value.code == ErrorCode.INVALID_STATE
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_tie_actions_require_closed_tie_and_valid_arguments(system):
+    room = make_tie(system)
+    with pytest.raises(CampusError) as still_open:
+        system.vote.tiebreak(room.code, "发起人")
+    assert still_open.value.code == ErrorCode.INVALID_STATE
+
+    system.vote.close_room(room.code, "发起人")
+    with pytest.raises(CampusError) as bad_duration:
+        system.vote.extend_room(room.code, "发起人", 3)
+    assert bad_duration.value.code == ErrorCode.INVALID_ARGUMENT
+    with pytest.raises(CampusError) as missing_operator:
+        system.vote.rematch(room.code, " ")
+    assert missing_operator.value.code == ErrorCode.INVALID_ARGUMENT
+
+    empty = make_room(system)
+    system.vote.close_room(empty.code, "发起人")
+    with pytest.raises(CampusError) as no_tie:
+        system.vote.rematch(empty.code, "发起人")
+    assert no_tie.value.code == ErrorCode.INVALID_STATE
