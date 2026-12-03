@@ -29,6 +29,7 @@
         <h2>设条件</h2>
         <span class="hint">都是可选的</span>
       </div>
+      <p class="storage-note hidden" id="storageNote" role="status"></p>
 
       <div class="field">
         <label for="campus">校区</label>
@@ -58,13 +59,54 @@
         </select>
       </div>
 
+      <fieldset class="field mode-field">
+        <legend class="field-label" id="weightModeLegend">抽签方式</legend>
+        <div class="mode-switch" role="radiogroup" aria-labelledby="weightModeLegend">
+          <label class="mode-option">
+            <input type="radio" name="weightMode" value="WEIGHTED" checked>
+            <span>
+              <strong>加权随机</strong>
+              <small>参考评分与近 30 天热度</small>
+            </span>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="weightMode" value="UNIFORM">
+            <span>
+              <strong>纯随机</strong>
+              <small>所有候选机会相同</small>
+            </span>
+          </label>
+        </div>
+        <p class="hint" id="weightModeHint">按评分和近 30 天抽中次数加权，不保证每道菜概率相同。</p>
+      </fieldset>
+
+      <fieldset class="field mode-field">
+        <legend class="field-label" id="decisionModeLegend">呈现方式</legend>
+        <div class="mode-switch" role="radiogroup" aria-labelledby="decisionModeLegend">
+          <label class="mode-option">
+            <input type="radio" name="decisionMode" value="WHEEL" checked>
+            <span>
+              <strong>转盘</strong>
+              <small>指针转动后停下</small>
+            </span>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="decisionMode" value="LOTTERY">
+            <span>
+              <strong>抽签</strong>
+              <small>摇一摇后揭晓</small>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
       <div class="field">
         <span class="field-label">想吃（可多选）</span>
         <div class="chips" id="tagChips"></div>
       </div>
 
       <label class="check"><input type="checkbox" id="excludeSpicy" checked> 不吃辣</label>
-      <label class="check"><input type="checkbox" id="avoidRecent" checked> 跳过最近 7 天吃过的</label>
+      <label class="check"><input type="checkbox" id="avoidRecent" checked> 跳过最近 7 天抽到过的</label>
 
       <button class="btn btn-primary spin-btn" id="spinBtn" type="button">转一下</button>
 
@@ -72,21 +114,26 @@
         <span class="hint" id="excludedHint">还没排除任何菜</span>
         <button class="btn btn-ghost btn-small" id="clearExcluded" type="button">清空排除</button>
       </div>
-      <p class="message" id="filterMessage"></p>
+      <p class="message" id="filterMessage" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card panel-result">
-      <div class="wheel-stage">
+      <div class="wheel-stage" id="wheelStage" data-mode="WHEEL">
         <span class="wheel-pointer" aria-hidden="true"></span>
         <div class="wheel" id="wheel"><span class="wheel-label">吃啥</span></div>
+        <div class="lottery-card hidden" id="lottery" aria-hidden="true">
+          <span class="lottery-icon">🎫</span>
+          <strong id="lotteryLabel">准备抽签</strong>
+          <small>按下“摇一签”揭晓</small>
+        </div>
       </div>
 
       <div class="result-empty" id="resultEmpty">
         <strong>先设条件，再按“转一下”</strong>
-        系统会跳过最近吃过的、正在歇业的窗口，再按评分和热度加权抽签。
+        系统只记录抽到过，不知道你实际吃了什么；抽签会跳过正在歇业的窗口。
       </div>
 
-      <article class="result-card hidden" id="resultCard">
+      <article class="result-card hidden" id="resultCard" aria-live="polite">
         <div class="result-topline">
           <div>
             <h2 class="result-name" id="resultName"></h2>
@@ -97,26 +144,39 @@
         <div class="result-tags" id="resultTags"></div>
         <p class="result-meta" id="resultRating"></p>
         <p class="result-reason" id="resultReason"></p>
+        <p class="result-mode" id="resultModeNotice" hidden></p>
         <div class="alt-list" id="resultAlternatives"></div>
         <div class="result-actions">
           <button class="btn btn-primary btn-small" id="rerollBtn" type="button">再抽一次（排除这个）</button>
           <a class="btn btn-ghost btn-small" href="#vote-panel">拉同学投票</a>
         </div>
 
+        <div class="eat-feedback" id="eatFeedback">
+          <div>
+            <strong>抽到不等于吃过</strong>
+            <p class="hint">可选确认只用于完善“最近抽到过”的记录，不收集身份信息。</p>
+          </div>
+          <div class="feedback-actions" id="feedbackActions">
+            <button class="btn btn-ghost btn-small" type="button" data-eaten="true">我吃了</button>
+            <button class="btn btn-ghost btn-small" type="button" data-eaten="false">没吃 / 只是看看</button>
+          </div>
+          <p class="message" id="feedbackMessage" role="status" aria-live="polite"></p>
+        </div>
+
         <form class="review-form" id="reviewForm">
-          <div class="section-head" style="margin-bottom:0">
+          <div class="section-head compact-head">
             <h3>给这道菜打个分</h3>
             <span class="hint" id="reviewHint">同一道菜每天一条</span>
           </div>
           <div class="review-row">
             <div>
               <span class="field-label">评分</span>
-              <div class="rating-select" id="ratingStars">
-                <button class="star-btn" type="button" data-rating="1" aria-pressed="false" title="1 星">★</button>
-                <button class="star-btn" type="button" data-rating="2" aria-pressed="false" title="2 星">★</button>
-                <button class="star-btn" type="button" data-rating="3" aria-pressed="false" title="3 星">★</button>
-                <button class="star-btn" type="button" data-rating="4" aria-pressed="false" title="4 星">★</button>
-                <button class="star-btn" type="button" data-rating="5" aria-pressed="true" title="5 星">★</button>
+              <div class="rating-select" id="ratingStars" role="group" aria-label="选择评分">
+                <button class="star-btn" type="button" data-rating="1" aria-label="1 星" aria-pressed="false" title="1 星">★</button>
+                <button class="star-btn" type="button" data-rating="2" aria-label="2 星" aria-pressed="false" title="2 星">★</button>
+                <button class="star-btn" type="button" data-rating="3" aria-label="3 星" aria-pressed="false" title="3 星">★</button>
+                <button class="star-btn" type="button" data-rating="4" aria-label="4 星" aria-pressed="false" title="4 星">★</button>
+                <button class="star-btn" type="button" data-rating="5" aria-label="5 星" aria-pressed="true" title="5 星">★</button>
               </div>
             </div>
             <div>
@@ -124,13 +184,13 @@
               <input id="reviewAuthor" type="text" maxlength="20" value="匿名同学">
             </div>
           </div>
-          <div class="field" style="margin:0">
+          <div class="field review-comment-field">
             <label for="reviewComment">评论（可选）</label>
             <textarea id="reviewComment" maxlength="200" placeholder="分量、口味、排队时间……"></textarea>
           </div>
-          <div class="form-actions" style="display:flex;gap:10px;align-items:center">
+          <div class="form-actions inline-actions">
             <button class="btn btn-primary btn-small" type="submit">提交评价</button>
-            <span class="message" id="reviewMessage"></span>
+            <span class="message" id="reviewMessage" role="status" aria-live="polite"></span>
           </div>
         </form>
       </article>
@@ -138,8 +198,8 @@
 
     <section class="card panel-history">
       <div class="section-head">
-        <h2>最近抽过</h2>
-        <span class="hint">最新 8 条</span>
+        <h2>最近抽到过</h2>
+        <span class="hint" id="historyHint">本浏览器最新 8 条</span>
       </div>
       <div class="history-list" id="historyList"><p class="hint">还没抽过。</p></div>
     </section>
@@ -175,12 +235,12 @@
           <div class="vote-venues" id="voteVenues"></div>
         </div>
       </div>
-      <div class="form-actions" style="display:flex;gap:10px;align-items:center;margin-top:12px">
+      <div class="form-actions inline-actions vote-create-actions">
         <button class="btn btn-primary btn-small" id="createVoteBtn" type="button">生成投票链接</button>
-        <span class="message" id="voteMessage"></span>
+        <span class="message" id="voteMessage" role="status" aria-live="polite"></span>
       </div>
       <div class="share-box hidden" id="shareBox">
-        <input id="shareLink" type="text" readonly>
+        <input id="shareLink" type="text" readonly aria-label="投票分享链接">
         <button class="btn btn-small" id="copyLinkBtn" type="button">复制</button>
         <a class="btn btn-ghost btn-small" id="openLink" href="#">打开</a>
       </div>
