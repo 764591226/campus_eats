@@ -8,6 +8,9 @@ CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即�
 模板见 surveys/survey-template.csv。导入前请把 seed 里的演示数据理解为“占位”，
 答辩前用这个工具把真实调研结果导入 SQLite。
 
+校区必须已存在：`campus_id` 不在已有校区里就整体拒绝，先补校区定义再导入
+（docs/05 §6 的导入检查项）。`--dry-run` 按 seed 里的校区校验，不写数据库。
+
 依赖：C 完成 SqliteRepository 后可用。导入过程只调用 Repository，不经过业务服务，
 避免把“上架 / 售罄”等后台状态误改。
 """
@@ -22,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from campus_eats.model import (CampusError, Dish, DishCategory, DishSource,  # noqa: E402
-                               MealPeriod, Venue, VenueKind)
+                               MealPeriod, Venue, VenueKind, seed)
 from campus_eats.model.serialize import _enum, _int, _str  # noqa: E402
 
 REQUIRED = ["venue_id", "campus_id", "venue_name", "venue_kind", "location",
@@ -83,6 +86,16 @@ def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish]]:
     return list(venues.values()), dishes
 
 
+def validate_campuses(venues: list[Venue], known_ids: set[str]) -> None:
+    """校区必须先存在：未知 campus_id 整体拒绝，避免导入出看不见的“孤儿菜品”。"""
+    unknown = sorted({v.campus_id for v in venues if v.campus_id not in known_ids})
+    if unknown:
+        raise SystemExit(
+            f"拒绝导入：campus_id {', '.join(unknown)} 还没有定义。"
+            f"现有校区：{', '.join(sorted(known_ids))}。"
+            "请先补校区定义（seed.CAMPUSES 或管理后台），再重新导入。")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="导入线下调研 CSV")
     parser.add_argument("csv_path", type=Path)
@@ -94,15 +107,20 @@ def main() -> None:
         raise SystemExit(f"找不到文件：{args.csv_path}")
     rows = read_rows(args.csv_path)
     venues, dishes = build_entities(rows)
-    print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
+
     if args.dry_run:
+        validate_campuses(venues, {c.id for c in seed.CAMPUSES})
+        print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
         for venue in venues:
             print(f"  {venue.campus_id} · {venue.name}（{venue.kind.value}）"
                   f" 营业时段 {', '.join(p.value for p in venue.open_periods)}")
+        print("dry-run：只校验，未写数据库。")
         return
 
     from campus_eats.wiring import build
     system = build({"repository"}, db_path=args.db)
+    validate_campuses(venues, {c.id for c in system.repo.list_campuses()})
+    print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
     for venue in venues:
         system.repo.save_venue(venue)
     for dish in dishes:
