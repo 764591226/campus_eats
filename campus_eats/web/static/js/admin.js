@@ -1,6 +1,7 @@
 /* 管理后台：看板、菜品 / 窗口维护、评价管理。负责人：F（UI 设计师 & 文档管理工程师）。
    只调用 HTTP 接口，不在前端写业务规则；所有用户输入都用 textContent 插入。
-   设计规范见 docs/08-UI设计规范.md；页面结构见 admin.html，接口见 docs/04-接口契约.md §3.5。 */ 
+   设计规范见 docs/10-数据与界面规范.md §5；页面结构见 admin.html，接口见
+   docs/08-实现计划.md §2.3。 */ 
 const $ = (sel) => document.querySelector(sel);
 
 const OPERATOR_KEY = "campus_eats_operator";
@@ -12,6 +13,7 @@ const state = {
   dishes: [],
   campusNames: new Map(),
   venueNames: new Map(),
+  venueCampus: new Map(),
   dishNames: new Map(),
   editingDish: null,
   editingVenue: null,
@@ -33,6 +35,7 @@ const els = {
   reviews: $("#adminReviews"),
   adminMessage: $("#adminMessage"),
   reviewMessage: $("#reviewMessage"),
+  reviewDishFilter: $("#reviewDishFilter"),
   dishMessage: $("#dishMessage"),
   venueMessage: $("#venueMessage"),
   venueListMessage: $("#venueListMessage"),
@@ -140,12 +143,14 @@ function emptyRow(colspan, text) {
 function renderDishes() {
   clear(els.dishesBody);
   if (!state.dishes.length) {
-    els.dishesBody.appendChild(emptyRow(7, "还没有菜品。先在上方表单添加一道。"));
+    els.dishesBody.appendChild(emptyRow(8, "还没有菜品。先在上方表单添加一道。"));
     return;
   }
   for (const dish of state.dishes) {
     const tr = document.createElement("tr");
     tr.appendChild(el("td", null, dish.name));
+    tr.appendChild(el("td", null,
+      state.campusNames.get(state.venueCampus.get(dish.venue_id)) || "—"));
     tr.appendChild(el("td", null, state.venueNames.get(dish.venue_id) || dish.venue_id));
     tr.appendChild(el("td", null, yen(dish.price_fen)));
     tr.appendChild(el("td", null, CATEGORY_LABELS[dish.category] || dish.category));
@@ -237,10 +242,46 @@ function renderReviews(reviews) {
 function refreshMaps() {
   state.campusNames = new Map(state.campuses.map((c) => [c.id, c.name]));
   state.venueNames = new Map(state.venues.map((v) => [v.id, v.name]));
+  state.venueCampus = new Map(state.venues.map((v) => [v.id, v.campus_id]));
   state.dishNames = new Map(state.dishes.map((d) => [d.id, d.name]));
 }
 
+/* 加载态：列表请求期间占位，避免刷新时表格瞬间变空（docs/10 §5.4） */
+function loadingRow(tbody, colspan, text = "加载中……") {
+  clear(tbody);
+  const tr = document.createElement("tr");
+  const td = el("td", "empty-cell", text);
+  td.colSpan = colspan;
+  td.setAttribute("role", "status");
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+}
+
+function loadingBlock(node, text = "加载中……") {
+  clear(node);
+  const p = el("p", "hint", text);
+  p.setAttribute("role", "status");
+  node.appendChild(p);
+}
+
+function showLoading() {
+  loadingRow(els.dishesBody, 8);
+  loadingRow(els.venuesBody, 6);
+  loadingBlock(els.reviews);
+  loadingBlock(els.topDishes);
+}
+
+/* 评价查询：/api/admin/reviews 不支持按菜品筛选，那时改走公开的 /api/reviews?dish_id= */
+function reviewsQuery(limit = 100) {
+  const dishId = els.reviewDishFilter ? els.reviewDishFilter.value : "";
+  if (dishId) {
+    return `/api/reviews?dish_id=${encodeURIComponent(dishId)}&limit=${limit}`;
+  }
+  return `/api/admin/reviews?limit=${limit}`;
+}
+
 async function loadAll() {
+  showLoading();
   try {
     const meta = await api("/api/meta");
     state.campuses = meta.campuses;
@@ -251,13 +292,14 @@ async function loadAll() {
       api("/api/venues"),
       api("/api/dishes?include_unavailable=1"),
       api(`/api/admin/summary${summaryQuery()}`),
-      api("/api/admin/reviews?limit=30"),
+      api(reviewsQuery()),
     ]);
     state.venues = venues;
     state.dishes = dishes;
     refreshMaps();
 
     fillSelect(els.dishVenue, venues, "id", "name");
+    fillSelect(els.reviewDishFilter, dishes, "id", "name", "全部菜品");
     renderStats(summary);
     renderDishes();
     renderVenues();
@@ -265,6 +307,10 @@ async function loadAll() {
     setMessage(els.adminMessage, "");
   } catch (err) {
     setMessage(els.adminMessage, err.message, "error");
+    loadingRow(els.dishesBody, 8, "加载失败，点“刷新”重试");
+    loadingRow(els.venuesBody, 6, "加载失败，点“刷新”重试");
+    loadingBlock(els.reviews, "加载失败，点“刷新”重试");
+    loadingBlock(els.topDishes, "加载失败，点“刷新看板”重试");
   }
 }
 
@@ -278,6 +324,7 @@ async function loadSummary() {
 }
 
 async function reloadDishes() {
+  loadingRow(els.dishesBody, 8);
   try {
     const [dishes, summary] = await Promise.all([
       api("/api/dishes?include_unavailable=1"),
@@ -289,20 +336,24 @@ async function reloadDishes() {
     renderStats(summary);
   } catch (err) {
     setMessage(els.adminMessage, err.message, "error");
+    loadingRow(els.dishesBody, 8, "加载失败，点“刷新”重试");
   }
 }
 
 async function reloadVenues() {
+  loadingRow(els.venuesBody, 6);
   try {
     const venues = await api("/api/venues");
     state.venues = venues;
     state.venueNames = new Map(venues.map((v) => [v.id, v.name]));
+    state.venueCampus = new Map(venues.map((v) => [v.id, v.campus_id]));
     const selected = els.dishVenue.value;
     fillSelect(els.dishVenue, venues, "id", "name", null, selected);
     renderVenues();
     setMessage(els.venueListMessage, "");
   } catch (err) {
     setMessage(els.venueListMessage, err.message, "error");
+    loadingRow(els.venuesBody, 6, "加载失败，点“刷新”重试");
   }
 }
 
@@ -482,7 +533,7 @@ async function deleteReview(review) {
       body: { operator: operator() },
     });
     setMessage(els.reviewMessage, "评价已删除", "ok");
-    renderReviews(await api("/api/admin/reviews?limit=30"));
+    renderReviews(await api(reviewsQuery()));
     await reloadDishes();
   } catch (err) {
     setMessage(els.reviewMessage, err.message, "error");
@@ -490,11 +541,13 @@ async function deleteReview(review) {
 }
 
 async function refreshReviews() {
+  loadingBlock(els.reviews);
   try {
-    renderReviews(await api("/api/admin/reviews?limit=30"));
+    renderReviews(await api(reviewsQuery()));
     setMessage(els.reviewMessage, "");
   } catch (err) {
     setMessage(els.reviewMessage, err.message, "error");
+    loadingBlock(els.reviews, "加载失败，点“刷新”重试");
   }
 }
 
@@ -521,6 +574,7 @@ $("#refreshVenues").addEventListener("click", async () => {
   await reloadDishes();
 });
 $("#refreshReviews").addEventListener("click", refreshReviews);
+els.reviewDishFilter.addEventListener("change", refreshReviews);
 $("#refreshStats").addEventListener("click", loadSummary);
 els.statCampus.addEventListener("change", loadSummary);
 els.statRange.addEventListener("change", loadSummary);
