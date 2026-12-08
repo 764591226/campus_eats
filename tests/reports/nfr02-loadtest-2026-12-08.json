@@ -1,0 +1,29 @@
+{
+  "collected_at": "2026-12-08 13:02:06",
+  "components": [
+    "reference"
+  ],
+  "machine": {
+    "os": "Windows-11-10.0.26200-SP0",
+    "cpu_count": 24,
+    "python": "3.13.14"
+  },
+  "scale": {
+    "clients": 10,
+    "seconds": 60.0,
+    "decisions": 1000,
+    "reviews": 500,
+    "rooms": 100
+  },
+  "requests": 26937,
+  "throughput_rps": 444.9,
+  "latency_ms": {
+    "p50": 21.8,
+    "p95": 29.2,
+    "p99": 34.3,
+    "max": 64.6
+  },
+  "errors": 0,
+  "error_rate_pct": 0.0,
+  "verdict": "pass"
+}
