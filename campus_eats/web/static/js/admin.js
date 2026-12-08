@@ -1,6 +1,6 @@
 /* 管理后台：看板、菜品 / 窗口维护、评价管理。负责人：F（UI 设计师 & 文档管理工程师）。
    只调用 HTTP 接口，不在前端写业务规则；所有用户输入都用 textContent 插入。
-   设计规范见 docs/08-UI设计规范.md；页面结构见 admin.html，接口见 docs/04-接口契约.md §3.5。 */
+   设计规范见 docs/08-UI设计规范.md；页面结构见 admin.html，接口见 docs/04-接口契约.md §3.5。 */ 
 const $ = (sel) => document.querySelector(sel);
 
 const OPERATOR_KEY = "campus_eats_operator";
