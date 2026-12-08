@@ -1,4 +1,4 @@
-"""HTTP 接口测试。负责人：A（项目 / 产品，兼 UI 与文档）。
+"""HTTP 接口测试。负责人：A（项目 / 产品负责人）。
 
 后端用参考实现，验证 URL、请求 / 响应 JSON、错误映射。界面交互在 05 号文档 §5 手工验收。
 """
@@ -8,7 +8,7 @@ import pytest
 
 from campus_eats.web.api import create_app
 
-OWNER = "A 产品/UI"
+OWNER = "A 项目/产品"
 
 
 @pytest.fixture
