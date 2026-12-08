@@ -5,14 +5,15 @@
   --surface: #fffdf8;
   --surface-2: #f5efe3;
   --ink: #253029;
-  --muted: #6d7972;
+  --muted: #5f6b64;        /* C1：.hint 压 --surface-2 从 3.96 提到 4.86（docs/10 §5.2） */
   --line: #e4dccd;
-  --accent: #d9552b;
+  --accent: #c2451d;       /* C2：主按钮白字从 3.78 提到 4.80 */
   --accent-ink: #fff8f3;
+  --accent-strong: #b23f19;/* 小字压 --accent-soft 专用：4.72（直接用 --accent 只有 4.10） */
   --accent-soft: #fbe3d7;
   --green: #2f6f5c;
   --green-soft: #dcebe4;
-  --amber: #a97114;
+  --amber: #8a5a0f;        /* C3：badge-amber / 星标从 3.49 提到 4.97 */
   --amber-soft: #f7ead0;
   --danger: #b13b3b;
   --danger-soft: #f8dede;
@@ -254,7 +255,7 @@ textarea { resize: vertical; min-height: 72px; }
   white-space: nowrap;
 }
 
-.badge-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.badge-accent { background: var(--accent-soft); color: var(--accent-strong); border-color: transparent; }
 .badge-green { background: var(--green-soft); color: var(--green); border-color: transparent; }
 .badge-amber { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
 .badge-danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
