@@ -166,3 +166,28 @@ def test_delete_review_requires_operator(system):
     # 校验失败不能真的删掉
     assert system.reviews.summary("nh_main_sour_noodle").count == 1
 
+
+@pytest.mark.parametrize("bad_author", [123, None, 3.5, b"bytes"])
+def test_add_review_rejects_non_string_author(system, bad_author):
+    """昵称必须是字符串：数字 / None / 浮点 / bytes 都拒绝，不能靠隐式转换。"""
+    with pytest.raises(CampusError) as exc:
+        system.reviews.add_review("nh_main_sour_noodle", 4, "", bad_author)
+    assert exc.value.code == ErrorCode.INVALID_ARGUMENT
+    assert system.reviews.summary("nh_main_sour_noodle").count == 0
+
+
+def test_add_review_treats_none_comment_as_empty(system):
+    """评论可以不填（None），落库时统一成空串，不能存成字符串 "None"。"""
+    review = system.reviews.add_review("nh_main_sour_noodle", 4, None, "空评论同学")
+    assert review.comment == ""
+    stored = system.reviews.list_reviews("nh_main_sour_noodle", 1)[0]
+    assert stored.comment == ""
+
+
+@pytest.mark.parametrize("bad_comment", [123, 3.5, ["好吃"], b"ok"])
+def test_add_review_rejects_non_string_comment(system, bad_comment):
+    """评论非字符串时拒绝：避免列表接口把 dict/list 直接序列化给前端。"""
+    with pytest.raises(CampusError) as exc:
+        system.reviews.add_review("nh_main_sour_noodle", 4, bad_comment, "类型同学")
+    assert exc.value.code == ErrorCode.INVALID_ARGUMENT
+    assert system.reviews.summary("nh_main_sour_noodle").count == 0
