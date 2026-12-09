@@ -67,7 +67,7 @@ def test_duplicate_dish_id_overwrites_instead_of_duplicating() -> None:
     rows[1]["dish_id"] = rows[0]["dish_id"]
     rows[1]["dish_name"] = "番茄炒蛋盖饭（改价）"
     rows[1]["price_fen"] = "1300"
-    venues, dishes, warnings = tool.build_entities(rows)
+    _, dishes, warnings = tool.build_entities(rows)
     assert len(dishes) == 2
     kept = next(d for d in dishes if d.id == rows[0]["dish_id"])
     assert (kept.name, kept.price_fen) == ("番茄炒蛋盖饭（改价）", 1300)

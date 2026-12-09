@@ -40,11 +40,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from werkzeug.serving import WSGIRequestHandler, make_server  # noqa: E402
+from werkzeug.serving import WSGIRequestHandler, make_server
 
-from campus_eats.model import Decision, DecisionMode, VoteOption, VoteRoom, seed  # noqa: E402
-from campus_eats.web.api import create_app  # noqa: E402
-from campus_eats.wiring import build  # noqa: E402
+from campus_eats.model import Decision, DecisionMode, VoteOption, VoteRoom, seed
+from campus_eats.web.api import create_app
+from campus_eats.wiring import build
 
 DISH_IDS = [d.id for d in seed.DISHES]
 HOUR_MS = 3_600_000
@@ -138,7 +138,7 @@ def worker(client: Client, deadline: float, latencies: list[float],
         ):
             try:
                 status, ms = client.request(method, path, body)
-            except Exception as exc:                     # 连接层失败也算错误
+            except Exception as exc:  # noqa: BLE001 - 压测要把任何连接层异常都计为错误
                 errors.append(f"{method} {path}: {type(exc).__name__}: {exc}")
                 continue
             latencies.append(ms)

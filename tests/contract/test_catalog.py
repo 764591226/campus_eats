@@ -3,8 +3,14 @@ from __future__ import annotations
 
 import pytest
 
-from campus_eats.model import (CampusError, Dish, DishCategory, ErrorCode,
-                               MealPeriod, VenueKind)
+from campus_eats.model import (
+    CampusError,
+    Dish,
+    DishCategory,
+    ErrorCode,
+    MealPeriod,
+    VenueKind,
+)
 
 COMPONENT = "catalog"
 

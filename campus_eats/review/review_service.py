@@ -16,8 +16,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime, timedelta, timezone
 
-from campus_eats.model import (CampusError, Dish, ErrorCode, RatingSummary,
-                               Review, seed)
+from campus_eats.model import CampusError, Dish, ErrorCode, RatingSummary, Review, seed
 from campus_eats.review.interfaces import ReviewService
 
 _TZ = timezone(timedelta(hours=seed.TZ_OFFSET_HOURS))

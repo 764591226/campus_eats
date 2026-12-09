@@ -32,21 +32,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from campus_eats.model import (CampusError, Dish, DishCategory, DishSource,  # noqa: E402
-                               MealPeriod, Venue, VenueKind, seed)
-from campus_eats.model.serialize import _enum, _int, _str  # noqa: E402
+from campus_eats.model import (
+    CampusError,
+    Dish,
+    DishCategory,
+    DishSource,
+    MealPeriod,
+    Venue,
+    VenueKind,
+    seed,
+)
+from campus_eats.model.serialize import _enum, _int, _str
 
 REQUIRED = ["venue_id", "campus_id", "venue_name", "venue_kind", "location",
             "open_periods", "venue_tags", "dish_id", "dish_name", "category",
             "price_fen", "dish_tags", "description", "source", "available"]
 
 # docs/10 §3 的标签词表。不在表内只提示，不拦截：新词要先在群里确认再补进词表。
-TAG_VOCAB = frozenset("""
-辣 微辣 酸辣 清淡 甜 咸香
-肉 素 高蛋白 海鲜
-招牌 便宜 实惠 套餐 早餐 夜宵 热乎 解辣
-外卖 轻食 快餐
-""".split())
+TAG_VOCAB = frozenset({
+    "辣", "微辣", "酸辣", "清淡", "甜", "咸香",
+    "肉", "素", "高蛋白", "海鲜",
+    "招牌", "便宜", "实惠", "套餐", "早餐", "夜宵", "热乎", "解辣",
+    "外卖", "轻食", "快餐",
+})
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -140,8 +148,8 @@ def _tag_warnings(tags: tuple[str, ...], line_no: int, column: str) -> list[str]
     unknown = [t for t in tags if t not in TAG_VOCAB]
     if not unknown:
         return []
-    return [f"第 {line_no} 行 {column} 有词表外的标签：{'、'.join(unknown)}"
-            f"（先确认再补进 docs/10 §3 词表）"]
+    joined = "、".join(unknown)
+    return [f"第 {line_no} 行 {column} 有词表外的标签：{joined}（先确认再补进 docs/10 §3 词表）"]
 
 
 def validate_campuses(venues: list[Venue], known_ids: set[str]) -> None:
