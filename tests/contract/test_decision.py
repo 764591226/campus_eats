@@ -3,8 +3,14 @@ from __future__ import annotations
 
 import pytest
 
-from campus_eats.model import (CampusError, DecisionFilters, DecisionMode,
-                               DishCategory, ErrorCode, MealPeriod)
+from campus_eats.model import (
+    CampusError,
+    DecisionFilters,
+    DecisionMode,
+    DishCategory,
+    ErrorCode,
+    MealPeriod,
+)
 
 COMPONENT = "decision"
 

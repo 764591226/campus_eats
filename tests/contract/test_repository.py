@@ -4,9 +4,16 @@
 """
 from __future__ import annotations
 
-from campus_eats.model import (Decision, DecisionMode, Dish, DishCategory,
-                               Review, VoteBallot, VoteOption, VoteRoom,
-                               VoteStatus)
+from campus_eats.model import (
+    Decision,
+    DecisionMode,
+    Dish,
+    DishCategory,
+    VoteBallot,
+    VoteOption,
+    VoteRoom,
+    VoteStatus,
+)
 from campus_eats.wiring import build
 
 COMPONENT = "repository"
@@ -38,7 +45,7 @@ def test_reviews_are_newest_first(system):
     newer = repo.add_review("ms_east_tomato_egg", 3, "一般", "测试同学", 1_762_000_999_000)
     assert newer.review_id > 1
     rows = repo.list_reviews(dish_id="ms_east_tomato_egg")
-    assert [r.review_id for r in rows][0] == newer.review_id
+    assert next(r.review_id for r in rows) == newer.review_id
     assert len(repo.list_reviews(dish_id="ms_east_tomato_egg", limit=1)) == 1
     assert repo.get_review(newer.review_id) == newer
     repo.delete_review(newer.review_id)

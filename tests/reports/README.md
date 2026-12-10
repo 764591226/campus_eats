@@ -1,0 +1,26 @@
+# tests/reports —— E 的测试与验收材料
+
+> 负责人：E（测试 / 运维）。这里放**过程与结果材料**，不放代码。
+> 为什么不在 `docs/`：`docs/**` 归 F，E 不改他人文件；这些材料由 F 汇总进
+> `docs/09`（验收记录 / 缺陷登记）与 `docs/07 §3`（AI 参与记录）后再对外。
+
+| 文件 | 内容 | 对应文档 |
+|---|---|---|
+| `2026-12-08-E验收与质量报告.md` | 本轮自动化结果、NFR-01/02/03/09 实测、09 §5 导入检查、09 §6.1 演示前检查 | `docs/09 §5–§6`、`docs/04 §2` |
+| `2026-12-08-缺陷与缺口登记.md` | E 范围的缺陷与阻塞项（DEF-E-01～08）+ 回归记录 | `docs/09 §4` |
+| `2026-12-08-AI使用记录-E.md` | E 的 AI 参与记录 + 答辩自查口径 | `docs/07 §3` |
+| `nfr02-loadtest-2026-12-08.json` | NFR-02 压测原始数据（机器配置、规模、分位数、错误率） | `docs/04 §2 NFR-02` |
+
+## 复现方式
+
+```bash
+pytest -k reference                                          # 提交前必须全绿
+pytest tests/tools/test_import_survey.py                     # 导入工具 13 项
+python tools/import_survey.py surveys/survey-template.csv --dry-run
+python tests/perf/loadtest.py --seconds 60 --clients 10 \
+       --json tests/reports/nfr02-loadtest-$(date +%F).json
+```
+
+- 压测默认用**参考实现**；C 交付 `SqliteRepository` 后要加 `--real repository,catalog,stats` 重跑，
+  两份数据分开存，不能混着报。
+- 报告里的“未执行 / 未达标”是结论的一部分，不要为了好看改成“通过”。
