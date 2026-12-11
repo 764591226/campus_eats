@@ -1,2 +1,13 @@
 -r requirements.txt
+
+# 测试与质量工具：测试报告里的复现命令（pytest-cov / ruff / pip-audit）依赖这些声明，
+# 少了它们，`pip install -r requirements-dev.txt` 装出来的环境跑不了 09 §1.2 的验证命令。
 pytest>=8.0
+pytest-cov>=5.0
+ruff>=0.6
+pip-audit>=2.7
+
+# 锁文件由 pip-compile 生成（pip-tools 只在本机生成时用，不进入依赖清单）：
+#   pip install pip-tools
+#   pip-compile --generate-hashes --output-file requirements-dev.lock requirements-dev.txt
+# 安装用：pip install --require-hashes -r requirements-dev.lock
