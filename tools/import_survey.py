@@ -8,6 +8,17 @@ CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即�
 模板见 surveys/survey-template.csv。导入前请把 seed 里的演示数据理解为“占位”，
 答辩前用这个工具把真实调研结果导入 SQLite。
 
+校验项（对应 docs/10 §3 字段规则、§4 数据质量检查、docs/09 §5 导入检查）：
+
+1. 列齐全、枚举合法、价格是 0–100000 的整数分；
+2. `campus_id` 必须已存在，未知校区整体拒绝——避免导入出看不见的“孤儿菜品”；
+3. 同一 `venue_id` 的窗口字段（校区 / 名称 / 类型 / 位置 / 时段）必须一致，
+   不一致说明复制粘贴错行，整体拒绝；
+4. 同一 `dish_id` 重复出现按“后者覆盖”处理并提示——重复导入幂等，不产生重复菜；
+5. 标签不在词表内只提示不拦截（新词要先在群里确认，见 docs/10 §3）。
+
+`--dry-run` 只校验并打印统计，不写数据库。导入不删除已有数据；要重来请先备份再删库。
+
 依赖：C 完成 SqliteRepository 后可用。导入过程只调用 Repository，不经过业务服务，
 避免把“上架 / 售罄”等后台状态误改。
 """
@@ -21,13 +32,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from campus_eats.model import (CampusError, Dish, DishCategory, DishSource,  # noqa: E402
-                               MealPeriod, Venue, VenueKind)
-from campus_eats.model.serialize import _enum, _int, _str  # noqa: E402
+from campus_eats.model import (
+    CampusError,
+    Dish,
+    DishCategory,
+    DishSource,
+    MealPeriod,
+    Venue,
+    VenueKind,
+    seed,
+)
+from campus_eats.model.serialize import _enum, _int, _str
 
 REQUIRED = ["venue_id", "campus_id", "venue_name", "venue_kind", "location",
             "open_periods", "venue_tags", "dish_id", "dish_name", "category",
             "price_fen", "dish_tags", "description", "source", "available"]
+
+# docs/10 §3 的标签词表。不在表内只提示，不拦截：新词要先在群里确认再补进词表。
+TAG_VOCAB = frozenset({
+    "辣", "微辣", "酸辣", "清淡", "甜", "咸香",
+    "肉", "素", "高蛋白", "海鲜",
+    "招牌", "便宜", "实惠", "套餐", "早餐", "夜宵", "热乎", "解辣",
+    "外卖", "轻食", "快餐",
+})
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -48,26 +75,53 @@ def split(raw: str) -> tuple[str, ...]:
                  .replace(";", ",").split(",") if x.strip())
 
 
-def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish]]:
+def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish], list[str]]:
+    """把 CSV 行转成实体。返回 (窗口, 菜品, 提示信息)。
+
+    同一个 venue_id 的窗口字段必须一致；同一个 dish_id 以后出现的为准（幂等覆盖）。
+    """
     venues: dict[str, Venue] = {}
-    dishes: list[Dish] = []
+    venue_first_line: dict[str, int] = {}
+    dishes: dict[str, Dish] = {}
+    replaced: list[str] = []
+    warnings: list[str] = []
+
     for line_no, row in enumerate(rows, start=2):
         try:
             venue_id = _str(row["venue_id"], "venue_id", limit=64)
+            campus_id = _str(row["campus_id"], "campus_id", limit=64)
+            venue_name = _str(row["venue_name"], "venue_name", limit=40)
+            venue_kind = _enum(VenueKind, row["venue_kind"], "venue_kind")
+            location = _str(row["location"], "location", required=False, limit=60)
+            periods = tuple(_enum(MealPeriod, x, "open_periods")
+                            for x in split(row["open_periods"]))
             if venue_id not in venues:
-                venues[venue_id] = Venue(
-                    id=venue_id,
-                    campus_id=_str(row["campus_id"], "campus_id", limit=64),
-                    name=_str(row["venue_name"], "venue_name", limit=40),
-                    kind=_enum(VenueKind, row["venue_kind"], "venue_kind"),
-                    location=_str(row["location"], "location", required=False, limit=60),
-                    open_periods=tuple(_enum(MealPeriod, x, "open_periods")
-                                       for x in split(row["open_periods"])),
-                    tags=split(row["venue_tags"]),
-                    available=True,
-                )
-            dishes.append(Dish(
-                id=_str(row["dish_id"], "dish_id", limit=64),
+                venues[venue_id] = Venue(id=venue_id, campus_id=campus_id, name=venue_name,
+                                         kind=venue_kind, location=location,
+                                         open_periods=periods,
+                                         tags=split(row["venue_tags"]), available=True)
+                venue_first_line[venue_id] = line_no
+                warnings.extend(_tag_warnings(split(row["venue_tags"]), line_no, "venue_tags"))
+            else:
+                first = venues[venue_id]
+                differs = [
+                    name for name, a, b in (
+                        ("campus_id", first.campus_id, campus_id),
+                        ("venue_name", first.name, venue_name),
+                        ("venue_kind", first.kind, venue_kind),
+                        ("location", first.location, location),
+                        ("open_periods", first.open_periods, periods),
+                    ) if a != b
+                ]
+                if differs:
+                    raise SystemExit(
+                        f"第 {line_no} 行：venue_id {venue_id} 与第 {venue_first_line[venue_id]} 行"
+                        f"的 {'、'.join(differs)} 不一致。同一个窗口在各行必须填一样的"
+                        "校区 / 名称 / 类型 / 位置 / 时段，请检查是否复制粘贴错行。")
+
+            dish_id = _str(row["dish_id"], "dish_id", limit=64)
+            dish = Dish(
+                id=dish_id,
                 venue_id=venue_id,
                 name=_str(row["dish_name"], "dish_name", limit=40),
                 category=_enum(DishCategory, row["category"], "category"),
@@ -77,10 +131,35 @@ def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish]]:
                 description=_str(row["description"], "description", required=False, limit=120),
                 available=parse_bool(row["available"]),
                 source=_enum(DishSource, row["source"] or DishSource.SURVEY.value, "source"),
-            ))
+            )
+            if dish_id in dishes:
+                replaced.append(f"{dish_id}（第 {line_no} 行覆盖前一条）")
+            dishes[dish_id] = dish
+            warnings.extend(_tag_warnings(dish.tags, line_no, "dish_tags"))
         except (KeyError, ValueError, CampusError) as exc:
             raise SystemExit(f"第 {line_no} 行有问题：{exc}") from None
-    return list(venues.values()), dishes
+
+    if replaced:
+        warnings.append(f"重复 dish_id {len(replaced)} 个，按后者覆盖：{'；'.join(replaced)}")
+    return list(venues.values()), list(dishes.values()), warnings
+
+
+def _tag_warnings(tags: tuple[str, ...], line_no: int, column: str) -> list[str]:
+    unknown = [t for t in tags if t not in TAG_VOCAB]
+    if not unknown:
+        return []
+    joined = "、".join(unknown)
+    return [f"第 {line_no} 行 {column} 有词表外的标签：{joined}（先确认再补进 docs/10 §3 词表）"]
+
+
+def validate_campuses(venues: list[Venue], known_ids: set[str]) -> None:
+    """校区必须先存在：未知 campus_id 整体拒绝，避免导入出看不见的“孤儿菜品”。"""
+    unknown = sorted({v.campus_id for v in venues if v.campus_id not in known_ids})
+    if unknown:
+        raise SystemExit(
+            f"拒绝导入：campus_id {', '.join(unknown)} 还没有定义。"
+            f"现有校区：{', '.join(sorted(known_ids))}。"
+            "请先补校区定义（seed.CAMPUSES 或管理后台），再重新导入。")
 
 
 def main() -> None:
@@ -93,21 +172,36 @@ def main() -> None:
     if not args.csv_path.exists():
         raise SystemExit(f"找不到文件：{args.csv_path}")
     rows = read_rows(args.csv_path)
-    venues, dishes = build_entities(rows)
-    print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
+    venues, dishes, warnings = build_entities(rows)
+    _print_warnings(warnings)
+
     if args.dry_run:
+        validate_campuses(venues, {c.id for c in seed.CAMPUSES})
+        print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
         for venue in venues:
             print(f"  {venue.campus_id} · {venue.name}（{venue.kind.value}）"
                   f" 营业时段 {', '.join(p.value for p in venue.open_periods)}")
+        print("dry-run：只校验，未写数据库。")
         return
 
     from campus_eats.wiring import build
     system = build({"repository"}, db_path=args.db)
+    validate_campuses(venues, {c.id for c in system.repo.list_campuses()})
+    print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
     for venue in venues:
         system.repo.save_venue(venue)
     for dish in dishes:
         system.repo.save_dish(dish)
-    print(f"已写入 {args.db}。启动后可在管理后台看到；新增校区的菜品请先确认 campus 存在。")
+    print(f"已写入 {args.db}。同一个 dish_id 是覆盖写，重复导入不会产生重复菜；"
+          "启动后可在管理后台看到。")
+
+
+def _print_warnings(warnings: list[str]) -> None:
+    if not warnings:
+        return
+    print(f"提示 {len(warnings)} 条（不阻断导入）：")
+    for line in warnings:
+        print(f"  ! {line}")
 
 
 if __name__ == "__main__":
