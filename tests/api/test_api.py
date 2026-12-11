@@ -4,9 +4,12 @@
 """
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from campus_eats.web.api import create_app
+from campus_eats.wiring import build
 
 OWNER = "A 项目/产品"
 
@@ -14,6 +17,15 @@ OWNER = "A 项目/产品"
 @pytest.fixture
 def client(ref_system):
     app = create_app(ref_system)
+    app.testing = True
+    return app.test_client()
+
+
+@pytest.fixture
+def v03_client(clock):
+    """v0.3 接口用 B 的正式服务 + 内存仓库，不依赖 C 的 SqliteRepository。"""
+    system = build({"decision", "vote"}, clock=clock, rng=random.Random(1234))
+    app = create_app(system)
     app.testing = True
     return app.test_client()
 
@@ -188,3 +200,148 @@ def test_pages_are_served(client):
         resp = client.get(path)
         assert resp.status_code == 200
         assert "text/html" in resp.content_type
+
+
+# ---------------------------------------------------------------- v0.3
+
+def _tied_room(client):
+    """建一个已截止且 1:1 平票的房间，返回 (code, 关闭后的 JSON)。"""
+    resp = client.post("/api/votes", json={
+        "title": "平票测试",
+        "options": [{"option_id": "a", "label": "一食堂"},
+                    {"option_id": "b", "label": "二食堂"}],
+        "minutes": 30, "creator": "发起人",
+    })
+    code = resp.get_json()["code"]
+    client.post(f"/api/votes/{code}/ballots",
+                json={"voter_token": "token-aaaa", "option_id": "a"})
+    client.post(f"/api/votes/{code}/ballots",
+                json={"voter_token": "token-bbbb", "option_id": "b"})
+    closed = client.post(f"/api/votes/{code}/close",
+                         json={"operator": "发起人"}).get_json()
+    assert closed["tie"] is True and closed["total_votes"] == 2
+    return code, closed
+
+
+def test_decide_v03_client_scope_and_weight_mode(v03_client):
+    resp = v03_client.post("/api/decisions", json={
+        "client_id": "client-aaaa-0001",
+        "weight_mode": "UNIFORM",
+        "filters": {"campus_id": "nh"},
+        "mode": "WHEEL",
+    })
+    assert resp.status_code == 201
+    data = resp.get_json()
+    assert data["decision"]["client_id"] == "client-aaaa-0001"
+    assert "纯随机" in data["reason"]
+
+    mine = v03_client.get("/api/decisions?client_id=client-aaaa-0001").get_json()
+    assert [row["decision"]["decision_id"] for row in mine] == [
+        data["decision"]["decision_id"]]
+    assert v03_client.get(
+        "/api/decisions?client_id=client-bbbb-0002").get_json() == []
+    global_history = v03_client.get("/api/decisions").get_json()
+    assert any(row["decision"]["decision_id"] == data["decision"]["decision_id"]
+               for row in global_history)
+
+
+def test_decide_v03_rejects_bad_values(v03_client):
+    short = v03_client.post("/api/decisions", json={
+        "client_id": "short", "filters": {"campus_id": "nh"}})
+    assert short.status_code == 400
+    assert error_code(short) == "INVALID_ARGUMENT"
+
+    bad_mode = v03_client.post("/api/decisions", json={
+        "weight_mode": "NOPE", "filters": {"campus_id": "nh"}})
+    assert bad_mode.status_code == 400
+    assert error_code(bad_mode) == "INVALID_ARGUMENT"
+
+    assert v03_client.get("/api/decisions?client_id=short").status_code == 400
+
+
+def test_decide_v03_fields_are_compatible_with_reference(client):
+    """默认参考实现还没实现 v0.3，多传字段时应降级为 v0.1 而不是 500。"""
+    resp = client.post("/api/decisions", json={
+        "client_id": "client-cccc-0003",
+        "weight_mode": "UNIFORM",
+        "filters": {"campus_id": "nh"},
+    })
+    assert resp.status_code == 201
+
+
+def test_vote_extend_tie(v03_client):
+    code, closed = _tied_room(v03_client)
+    deadline = closed["room"]["closes_at"]
+    resp = v03_client.post(f"/api/votes/{code}/extend",
+                           json={"operator": "发起人", "minutes": 10})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["room"]["status"] == "OPEN"
+    assert data["room"]["closes_at"] == deadline + 10 * 60_000
+    assert data["total_votes"] == 2
+    assert data["resolution"]["method"] == "EXTEND"
+    assert data["resolution"]["operator"] == "发起人"
+    assert data["resolution"]["decided_option_id"] is None
+    assert data["resolution"]["new_room_code"] is None
+
+
+def test_vote_rematch_tie(v03_client):
+    code, _ = _tied_room(v03_client)
+    resp = v03_client.post(f"/api/votes/{code}/rematch",
+                           json={"operator": "发起人"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["room"]["status"] == "CLOSED"
+    assert data["resolution"]["method"] == "REMATCH"
+    new_code = data["resolution"]["new_room_code"]
+    assert new_code and new_code != code
+
+    fresh = v03_client.get(f"/api/votes/{new_code}").get_json()
+    assert fresh["room"]["status"] == "OPEN"
+    assert fresh["total_votes"] == 0
+    assert {t["option_id"] for t in fresh["tallies"]} == {"a", "b"}
+
+
+def test_vote_tiebreak_keeps_original_votes(v03_client):
+    code, closed = _tied_room(v03_client)
+    resp = v03_client.post(f"/api/votes/{code}/tiebreak",
+                           json={"operator": "发起人", "method": "RANDOM"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["resolution"]["method"] == "RANDOM"
+    assert data["resolution"]["decided_option_id"] in closed["winners"]
+    assert data["total_votes"] == closed["total_votes"]
+    assert data["tie"] is True
+
+
+def test_vote_tie_actions_validate_state_and_args(v03_client):
+    code, _ = _tied_room(v03_client)
+    assert v03_client.post(
+        f"/api/votes/{code}/extend",
+        json={"operator": "发起人", "minutes": 3}).status_code == 400
+    assert v03_client.post(
+        f"/api/votes/{code}/extend",
+        json={"operator": "", "minutes": 10}).status_code == 400
+    assert v03_client.post(
+        f"/api/votes/{code}/tiebreak",
+        json={"operator": "发起人", "method": "NOPE"}).status_code == 400
+
+    resp = v03_client.post("/api/votes", json={
+        "title": "还没结束",
+        "options": [{"option_id": "a", "label": "一食堂"},
+                    {"option_id": "b", "label": "二食堂"}],
+        "minutes": 30, "creator": "发起人",
+    })
+    open_code = resp.get_json()["code"]
+    resp = v03_client.post(f"/api/votes/{open_code}/rematch",
+                           json={"operator": "发起人"})
+    assert resp.status_code == 409
+    assert error_code(resp) == "INVALID_STATE"
+
+
+def test_vote_tie_actions_graceful_on_reference(client):
+    code, _ = _tied_room(client)
+    resp = client.post(f"/api/votes/{code}/extend",
+                       json={"operator": "发起人", "minutes": 10})
+    assert resp.status_code == 409
+    assert error_code(resp) == "INVALID_STATE"
