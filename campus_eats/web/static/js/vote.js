@@ -18,6 +18,7 @@ const els = {
   total: $("#voteTotal"),
   refresh: $("#refreshBtn"),
   tieActions: $("#tieActions"),
+  extendMinutes: $("#extendMinutes"),
   extendTie: $("#extendTieBtn"),
   rematch: $("#rematchBtn"),
   tiebreak: $("#tiebreakBtn"),
@@ -273,6 +274,7 @@ function syncControls() {
   els.refresh.disabled = state.manualLoading;
   els.operator.disabled = !hasRoom || state.actionBusy;
   els.close.disabled = !hasRoom || !open || state.actionBusy;
+  els.extendMinutes.disabled = state.actionBusy;
   els.extendTie.disabled = state.actionBusy;
   els.rematch.disabled = state.actionBusy;
   els.tiebreak.disabled = state.actionBusy;
@@ -406,12 +408,14 @@ async function resolveTie(method) {
 
   const operator = operatorValue();
   if (!operator) return;
+  const extensionMinutes = Number(els.extendMinutes.value) || 10;
+  const extensionLabel = `${extensionMinutes} 分钟`;
 
   const configs = {
     EXTEND: {
       path: "extend",
-      body: { operator, minutes: 10 },
-      confirmText: "确定延长 10 分钟吗？原选票会保留。",
+      body: { operator, minutes: extensionMinutes },
+      confirmText: `确定延长 ${extensionLabel}吗？原选票会保留。`,
     },
     REMATCH: {
       path: "rematch",
@@ -437,7 +441,7 @@ async function resolveTie(method) {
     });
     setResult(result);
     const successText = {
-      EXTEND: "投票已延长 10 分钟，原票数保留",
+      EXTEND: `投票已延长 ${extensionLabel}，原票数保留`,
       REMATCH: result.resolution?.new_room_code
         ? `新一轮已创建，分享码 ${result.resolution.new_room_code}`
         : "新一轮已创建",

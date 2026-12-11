@@ -49,7 +49,14 @@
           <p class="hint">操作会记入投票记录，执行前需要再次确认。</p>
         </div>
         <div class="tie-action-grid">
-          <button class="btn btn-primary btn-small" id="extendTieBtn" type="button">延长 10 分钟</button>
+          <div class="tie-extend">
+            <label class="sr-only" for="extendMinutes">延长时间</label>
+            <select id="extendMinutes" aria-label="延长时间">
+              <option value="10" selected>10 分钟</option>
+              <option value="30">30 分钟</option>
+            </select>
+            <button class="btn btn-primary btn-small" id="extendTieBtn" type="button">延长投票</button>
+          </div>
           <button class="btn btn-ghost btn-small" id="rematchBtn" type="button">只用并列项重投</button>
           <button class="btn btn-danger btn-small" id="tiebreakBtn" type="button">随机裁决</button>
         </div>

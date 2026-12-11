@@ -153,7 +153,7 @@
 
         <div class="eat-feedback" id="eatFeedback">
           <div>
-            <strong>抽到不等于吃过</strong>
+            <strong>抽到 ≠ 吃过</strong>
             <p class="hint">可选确认只用于完善“最近抽到过”的记录，不收集身份信息。</p>
           </div>
           <div class="feedback-actions" id="feedbackActions">
@@ -201,7 +201,9 @@
         <h2>最近抽到过</h2>
         <span class="hint" id="historyHint">本浏览器最新 8 条</span>
       </div>
-      <div class="history-list" id="historyList"><p class="hint">还没抽过。</p></div>
+      <div class="history-list" id="historyList" role="status" aria-live="polite">
+        <p class="hint">加载中……</p>
+      </div>
     </section>
 
     <section class="card panel-vote" id="vote-panel">

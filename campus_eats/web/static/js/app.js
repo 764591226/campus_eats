@@ -355,7 +355,7 @@ function showResult(result) {
   const rating = winner.rating || {};
   els.resultRating.textContent = Number(rating.count)
     ? `${stars(rating.average)} ${Number(rating.average || 0).toFixed(1)} · ${rating.count} 条评价`
-    : "还没有评价，抽完可以当第一个打分的人";
+    : "☆☆☆☆☆ 暂无评分 · 还没有评价，抽完可以当第一个打分的人";
 
   els.resultReason.textContent = normalizeCopy(result.reason) || "本次结果由后端按当前筛选条件生成。";
   renderModeNotice(result);
@@ -494,6 +494,8 @@ async function loadHistory({ silent = false } = {}) {
     }
   } catch (err) {
     if (silent) return;
+    clear(els.history);
+    els.history.appendChild(el("p", "hint", "加载失败，请刷新页面重试。"));
     setMessage(els.filterMessage, err.message, "error");
   }
 }
@@ -523,7 +525,7 @@ async function submitReview(event) {
       state.current.winner.rating = rating;
       els.resultRating.textContent = Number(rating.count)
         ? `${stars(rating.average)} ${Number(rating.average || 0).toFixed(1)} · ${rating.count} 条评价`
-        : "还没有评价";
+        : "☆☆☆☆☆ 暂无评分 · 还没有评价";
     } catch {
       setMessage(els.reviewMessage, "评价已提交，但评分刷新失败，请稍后刷新页面", "ok");
     }
