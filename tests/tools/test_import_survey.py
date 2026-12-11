@@ -51,6 +51,16 @@ def test_template_is_clean() -> None:
     tool.validate_campuses(venues, {"ms", "nh"})
 
 
+def test_import_writes_updated_at() -> None:
+    """导入要写维护时间（09 §5）：否则后台看不出这条菜是哪次调研录入的。"""
+    rows = template_rows()
+    _, dishes, _ = tool.build_entities(rows, now_ms=1_763_000_000_000)
+    assert {d.updated_at for d in dishes} == {1_763_000_000_000}
+
+    _, fresh, _ = tool.build_entities(rows)          # 不传则取当前时间
+    assert all(d.updated_at > 1_700_000_000_000 for d in fresh)
+
+
 def test_unknown_campus_is_rejected() -> None:
     rows = template_rows()
     for row in rows:            # 整份文件都换校区，避免先触发“同窗口字段不一致”

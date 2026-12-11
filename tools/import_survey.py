@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,11 +76,13 @@ def split(raw: str) -> tuple[str, ...]:
                  .replace(";", ",").split(",") if x.strip())
 
 
-def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish], list[str]]:
+def build_entities(rows: list[dict], now_ms: int | None = None) -> tuple[list[Venue], list[Dish], list[str]]:
     """把 CSV 行转成实体。返回 (窗口, 菜品, 提示信息)。
 
     同一个 venue_id 的窗口字段必须一致；同一个 dish_id 以后出现的为准（幂等覆盖）。
+    `updated_at` 写本次导入的时间（docs/09 §5 要求导入后来源与维护时间可核对）。
     """
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     venues: dict[str, Venue] = {}
     venue_first_line: dict[str, int] = {}
     dishes: dict[str, Dish] = {}
@@ -131,6 +134,7 @@ def build_entities(rows: list[dict]) -> tuple[list[Venue], list[Dish], list[str]
                 description=_str(row["description"], "description", required=False, limit=120),
                 available=parse_bool(row["available"]),
                 source=_enum(DishSource, row["source"] or DishSource.SURVEY.value, "source"),
+                updated_at=now_ms,
             )
             if dish_id in dishes:
                 replaced.append(f"{dish_id}（第 {line_no} 行覆盖前一条）")
