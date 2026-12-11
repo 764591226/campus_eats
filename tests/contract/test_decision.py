@@ -5,8 +5,14 @@ from dataclasses import replace
 
 import pytest
 
-from campus_eats.model import (CampusError, DecisionFilters, DecisionMode,
-                               DishCategory, ErrorCode, MealPeriod)
+from campus_eats.model import (
+    CampusError,
+    DecisionFilters,
+    DecisionMode,
+    DishCategory,
+    ErrorCode,
+    MealPeriod,
+)
 
 COMPONENT = "decision"
 

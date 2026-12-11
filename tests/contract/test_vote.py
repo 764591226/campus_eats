@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from campus_eats.decision.decision_service import VoteServiceImpl
-from campus_eats.model import CampusError, ErrorCode, VoteOption, VoteStatus
+from campus_eats.model import CampusError, ErrorCode, VoteStatus
 from tests.helpers import options
 
 COMPONENT = "vote"
