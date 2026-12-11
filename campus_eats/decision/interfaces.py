@@ -5,10 +5,45 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
-from campus_eats.model import (DecisionFilters, DecisionMode, DecisionResult,
+from campus_eats.model import (Decision, DecisionFilters, DecisionMode, DecisionResult,
                                DishOption, HistoryEntry, VoteOption, VoteResult,
                                VoteRoom)
+
+
+@dataclass(frozen=True)
+class ClientDecision(Decision):
+    """匿名决策记录。存储须保留 client_id，并支持按该字段查询。"""
+
+    client_id: str | None = None
+
+
+@dataclass(frozen=True)
+class VoteResolution:
+    method: str
+    operator: str
+    at: int
+    decided_option_id: str | None = None
+    new_room_code: str | None = None
+
+
+@dataclass(frozen=True)
+class ResolvedVoteResult(VoteResult):
+    resolution: VoteResolution
+
+
+@runtime_checkable
+class VoteResolutionRepository(Protocol):
+    """投票平票后续所需的 Repository 扩展。"""
+
+    def get_vote_resolution(self, code: str) -> VoteResolution | None:
+        """返回该房间最新的后续操作记录。"""
+
+    def save_vote_resolution(self, room: VoteRoom, resolution: VoteResolution,
+                             *, new_room: VoteRoom | None = None) -> None:
+        """在同一事务中更新原房间、保存操作记录，并按需新建房间。"""
 
 
 class DecisionService(ABC):
@@ -16,7 +51,7 @@ class DecisionService(ABC):
 
     @abstractmethod
     def candidates(self, filters: DecisionFilters) -> list[DishOption]:
-        """按 filters 返回候选（已排除不可售 / 不符合条件 / 最近吃过的）。
+        """按 filters 返回候选（已排除不可售 / 不符合条件 / 最近抽到过的）。
         filters.exclude_recent=True 时 recent=True 的候选会被排除；
         排除后为空但本来有候选 → 不报错，返回全部候选（由 decide() 做兜底）。
         完全没有候选 → NO_CANDIDATE。"""
@@ -28,7 +63,7 @@ class DecisionService(ABC):
 
         权重 = 20 + round(平均评分 × 10) + min(近 30 天被抽中次数, 30)；
         无评分按 0 算。备选从剩余候选里按同样权重重抽，不重复。
-        如果候选全部是“最近吃过”的，则忽略 recent 限制兜底，并在 reason 里说明。
+        如果候选全部是“最近抽到过”的，则忽略 recent 限制兜底，并在 reason 里说明。
         """
 
     @abstractmethod

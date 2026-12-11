@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from campus_eats.model import Clock, Repository, SystemClock, seed
+from campus_eats.decision.interfaces import VoteResolution
+from campus_eats.model import Clock, Decision, Repository, SystemClock, VoteRoom, seed
+from campus_eats.testing import reference as ref
 
 COMPONENTS = ("repository", "catalog", "reviews", "decision", "vote", "stats")
 OWNERS = {
@@ -20,6 +22,38 @@ OWNERS = {
     "decision": "B 技术负责人",
     "vote": "B 技术负责人",
 }
+
+
+class _DecisionVoteMemoryRepository(ref.MemoryRepository):
+    """为 B 的正式服务补充内存存储，供团队在 SQLite 扩展就绪前联调。"""
+
+    def __init__(self):
+        super().__init__()
+        self._vote_resolutions: dict[str, list[VoteResolution]] = {}
+
+    def list_decisions(self, *, since_ms: int | None = None, limit: int | None = None,
+                       client_id: str | None = None) -> list[Decision]:
+        decisions = super().list_decisions(since_ms=since_ms)
+        if client_id is not None:
+            decisions = [decision for decision in decisions
+                         if getattr(decision, "client_id", None) == client_id]
+        # 参考仓库对相同时间戳保留插入顺序，历史优先显示刚保存的记录。
+        decisions.reverse()
+        decisions.sort(key=lambda decision: decision.created_at, reverse=True)
+        return decisions[:limit]
+
+    def get_vote_resolution(self, code: str) -> VoteResolution | None:
+        with self._lock:
+            resolutions = self._vote_resolutions.get(code)
+            return resolutions[-1] if resolutions else None
+
+    def save_vote_resolution(self, room: VoteRoom, resolution: VoteResolution,
+                             *, new_room: VoteRoom | None = None) -> None:
+        with self._lock:
+            if new_room is not None:
+                self.save_vote_room(new_room)
+            self.save_vote_room(room)
+            self._vote_resolutions.setdefault(room.code, []).append(resolution)
 
 
 @dataclass
@@ -41,7 +75,6 @@ def build(real=frozenset(), *, db_path: str = "data/campus_eats.db",
                                                        VoteServiceImpl)
     from campus_eats.model.repository import SqliteRepository
     from campus_eats.review.review_service import ReviewServiceImpl
-    from campus_eats.testing import reference as ref
 
     real = frozenset(real)
     unknown = real - set(COMPONENTS)
@@ -50,7 +83,12 @@ def build(real=frozenset(), *, db_path: str = "data/campus_eats.db",
 
     clock = clock or SystemClock()
 
-    repo = SqliteRepository(db_path) if "repository" in real else ref.MemoryRepository()
+    if "repository" in real:
+        repo = SqliteRepository(db_path)
+    elif real.intersection(("decision", "vote")):
+        repo = _DecisionVoteMemoryRepository()
+    else:
+        repo = ref.MemoryRepository()
     repo.initialize(seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
 
     reviews = (ReviewServiceImpl if "reviews" in real else ref.RefReviewService)(repo, clock)

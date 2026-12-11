@@ -7,6 +7,7 @@
 | 文件 | 内容 | 对应文档 |
 |---|---|---|
 | `2026-12-08-E验收与质量报告.md` | 本轮自动化结果、NFR-01/02/03/09 实测、09 §5 导入检查、09 §6.1 演示前检查 | `docs/09 §5–§6`、`docs/04 §2` |
+| `2026-12-11-E启动环境与数据验收.md` | 环境声明与锁文件、NFR-01 冷启动 3 次、断网 / `--lan` 启动、09 §5 导入检查逐项结论（含 `updated_at` 修复） | `docs/09 §5–§6`、`docs/04 NFR-01`、`docs/05 CR-01/CR-04` |
 | `2026-12-08-缺陷与缺口登记.md` | E 范围的缺陷与阻塞项（DEF-E-01～08）+ 回归记录 | `docs/09 §4` |
 | `2026-12-08-AI使用记录-E.md` | E 的 AI 参与记录 + 答辩自查口径 | `docs/07 §3` |
 | `nfr02-loadtest-2026-12-08.json` | NFR-02 压测原始数据（机器配置、规模、分位数、错误率） | `docs/04 §2 NFR-02` |
@@ -15,7 +16,7 @@
 
 ```bash
 pytest -k reference                                          # 提交前必须全绿
-pytest tests/tools/test_import_survey.py                     # 导入工具 13 项
+pytest tests/tools/test_import_survey.py                     # 导入工具 14 项
 python tools/import_survey.py surveys/survey-template.csv --dry-run
 python tests/perf/loadtest.py --seconds 60 --clients 10 \
        --json tests/reports/nfr02-loadtest-$(date +%F).json
