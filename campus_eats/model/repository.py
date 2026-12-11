@@ -80,8 +80,9 @@ class Repository(ABC):
 
     @abstractmethod
     def list_decisions(self, *, since_ms: int | None = None,
-                       limit: int | None = None) -> list[Decision]:
-        """按 created_at 降序；since_ms 含。None 表示不限。"""
+                       limit: int | None = None,
+                       client_id: str | None = None) -> list[Decision]:
+        """按 created_at 降序；client_id 为 None 时返回全站历史。"""
 
     # ----- 投票 -----
     @abstractmethod
@@ -170,8 +171,12 @@ class SqliteRepository(Repository):
 
     @staticmethod
     def _decision(row) -> Decision:
-        return Decision(row["decision_id"], row["dish_id"], row["venue_id"],
-                        DecisionMode(row["mode"]), row["created_at"])
+        # 局部导入避免 decision.interfaces -> campus_eats.model 的循环导入。
+        from campus_eats.decision.interfaces import ClientDecision
+
+        return ClientDecision(row["decision_id"], row["dish_id"], row["venue_id"],
+                              DecisionMode(row["mode"]), row["created_at"],
+                              row["client_id"])
 
     @staticmethod
     def _vote_room(row) -> VoteRoom:
@@ -194,6 +199,7 @@ class SqliteRepository(Repository):
         schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with self._lock:
             self._conn.executescript(schema)
+            self._migrate_schema()
             if self._conn.execute("SELECT 1 FROM campuses LIMIT 1").fetchone():
                 return
             with self._conn:
@@ -230,6 +236,20 @@ class SqliteRepository(Repository):
                       review.comment, review.author, review.created_at)
                      for review in reviews),
                 )
+
+    def _migrate_schema(self) -> None:
+        """升级已有数据库；不能因种子数据已存在而跳过。"""
+        columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(decisions)").fetchall()
+        }
+        with self._conn:
+            if "client_id" not in columns:
+                self._conn.execute("ALTER TABLE decisions ADD COLUMN client_id TEXT")
+            self._conn.execute(
+                """CREATE INDEX IF NOT EXISTS idx_decisions_client_time
+                   ON decisions(client_id, created_at DESC)"""
+            )
 
     def list_campuses(self):
         with self._lock:
@@ -362,21 +382,29 @@ class SqliteRepository(Repository):
         with self._lock, self._conn:
             self._conn.execute(
                 """INSERT INTO decisions
-                   (decision_id, dish_id, venue_id, mode, created_at)
-                   VALUES (?, ?, ?, ?, ?)
+                   (decision_id, dish_id, venue_id, mode, created_at, client_id)
+                   VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT(decision_id) DO UPDATE SET
                      dish_id=excluded.dish_id, venue_id=excluded.venue_id,
-                     mode=excluded.mode, created_at=excluded.created_at""",
+                     mode=excluded.mode, created_at=excluded.created_at,
+                     client_id=excluded.client_id""",
                 (decision.decision_id, decision.dish_id, decision.venue_id,
-                 decision.mode.value, decision.created_at),
+                 decision.mode.value, decision.created_at,
+                 getattr(decision, "client_id", None)),
             )
 
-    def list_decisions(self, *, since_ms=None, limit=None):
+    def list_decisions(self, *, since_ms=None, limit=None, client_id=None):
         sql = "SELECT * FROM decisions"
         params = []
+        conditions = []
         if since_ms is not None:
-            sql += " WHERE created_at >= ?"
+            conditions.append("created_at >= ?")
             params.append(since_ms)
+        if client_id is not None:
+            conditions.append("client_id = ?")
+            params.append(client_id)
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
         sql += " ORDER BY created_at DESC, rowid DESC"
         if limit is not None:
             sql += " LIMIT ?"
@@ -386,22 +414,25 @@ class SqliteRepository(Repository):
         return [self._decision(row) for row in rows]
 
     def save_vote_room(self, room):
+        with self._lock, self._conn:
+            self._save_vote_room_in_transaction(room)
+
+    def _save_vote_room_in_transaction(self, room):
         options = self._json([
             {"option_id": option.option_id, "label": option.label}
             for option in room.options
         ])
-        with self._lock, self._conn:
-            self._conn.execute(
-                """INSERT INTO vote_rooms
-                   (code, title, options, creator, created_at, closes_at, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(code) DO UPDATE SET
-                     title=excluded.title, options=excluded.options,
-                     creator=excluded.creator, created_at=excluded.created_at,
-                     closes_at=excluded.closes_at, status=excluded.status""",
-                (room.code, room.title, options, room.creator, room.created_at,
-                 room.closes_at, room.status.value),
-            )
+        self._conn.execute(
+            """INSERT INTO vote_rooms
+               (code, title, options, creator, created_at, closes_at, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(code) DO UPDATE SET
+                 title=excluded.title, options=excluded.options,
+                 creator=excluded.creator, created_at=excluded.created_at,
+                 closes_at=excluded.closes_at, status=excluded.status""",
+            (room.code, room.title, options, room.creator, room.created_at,
+             room.closes_at, room.status.value),
+        )
 
     def get_vote_room(self, code):
         with self._lock:
@@ -439,3 +470,31 @@ class SqliteRepository(Repository):
                 (room_code,),
             ).fetchall()
         return [self._ballot(row) for row in rows]
+
+    def get_vote_resolution(self, code):
+        from campus_eats.decision.interfaces import VoteResolution
+
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT * FROM vote_resolutions WHERE room_code = ?
+                   ORDER BY at DESC, resolution_id DESC LIMIT 1""",
+                (code,),
+            ).fetchone()
+        if row is None:
+            return None
+        return VoteResolution(row["method"], row["operator"], row["at"],
+                              row["decided_option_id"], row["new_room_code"])
+
+    def save_vote_resolution(self, room, resolution, *, new_room=None):
+        """原房间、新房间和处理记录必须全部成功或全部回滚。"""
+        with self._lock, self._conn:
+            if new_room is not None:
+                self._save_vote_room_in_transaction(new_room)
+            self._save_vote_room_in_transaction(room)
+            self._conn.execute(
+                """INSERT INTO vote_resolutions
+                   (room_code, method, operator, at, decided_option_id, new_room_code)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (room.code, resolution.method, resolution.operator, resolution.at,
+                 resolution.decided_option_id, resolution.new_room_code),
+            )

@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS decisions (
     dish_id     TEXT NOT NULL,
     venue_id    TEXT NOT NULL,
     mode        TEXT NOT NULL,
-    created_at  INTEGER NOT NULL
+    created_at  INTEGER NOT NULL,
+    client_id   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_decisions_time ON decisions(created_at DESC);
@@ -75,3 +76,16 @@ CREATE TABLE IF NOT EXISTS vote_ballots (
     created_at   INTEGER NOT NULL,
     PRIMARY KEY (room_code, voter_token)
 );
+
+CREATE TABLE IF NOT EXISTS vote_resolutions (
+    resolution_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_code         TEXT NOT NULL REFERENCES vote_rooms(code) ON DELETE CASCADE,
+    method            TEXT NOT NULL,
+    operator          TEXT NOT NULL,
+    at                INTEGER NOT NULL,
+    decided_option_id TEXT,
+    new_room_code     TEXT REFERENCES vote_rooms(code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vote_resolutions_room_time
+    ON vote_resolutions(room_code, at DESC, resolution_id DESC);
