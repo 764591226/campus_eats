@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 from campus_eats.model import DecisionFilters, MealPeriod
+from campus_eats.web.api import create_app
+from campus_eats.wiring import build
 from tests.helpers import options
 
 ALL_REAL = True
@@ -33,9 +35,46 @@ def test_full_flow(system):
     assert state.winners == ("a",)
 
     # 4. 看板
+    system.clock.advance(1)
     summary = system.stats.summary()
     assert summary.decision_count >= 1
     assert summary.vote_room_count == 1
     assert summary.ballot_count == 1
     assert summary.review_count >= 1
     assert any(row.dish_id == dish_id for row in summary.top_dishes)
+
+
+def test_b_services_integrate_with_existing_http_api(clock):
+    system = build({"decision", "vote"}, clock=clock)
+    client = create_app(system).test_client()
+
+    draw = client.post("/api/decisions", json={"filters": {"campus_id": "nh"}})
+    assert draw.status_code == 201
+    dish_id = draw.json["decision"]["dish_id"]
+    assert draw.json["decision"]["client_id"] is None
+    history = client.get("/api/decisions")
+    assert history.status_code == 200
+    assert history.json[0]["decision"]["dish_id"] == dish_id
+
+    room = client.post("/api/votes", json={
+        "title": "周五聚餐",
+        "creator": "集成同学",
+        "options": [{"option_id": "a", "label": "一食堂"},
+                    {"option_id": "b", "label": "二食堂"}],
+    })
+    assert room.status_code == 201
+    vote_url = f"/api/votes/{room.json['code']}"
+    ballot = client.post(f"{vote_url}/ballots",
+                         json={"voter_token": "integration-token", "option_id": "a"})
+    assert ballot.status_code == 200
+    assert ballot.json["winners"] == ["a"]
+    closed = client.post(f"{vote_url}/close", json={"operator": "集成同学"})
+    assert closed.status_code == 200
+    assert closed.json["room"]["status"] == "CLOSED"
+
+    clock.advance(1)
+    summary = client.get("/api/admin/summary")
+    assert summary.status_code == 200
+    assert summary.json["decision_count"] == 1
+    assert summary.json["vote_room_count"] == 1
+    assert summary.json["ballot_count"] == 1
