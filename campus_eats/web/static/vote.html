@@ -21,28 +21,51 @@
     </nav>
   </header>
 
-  <main class="page" style="max-width:760px">
+  <main class="page vote-page">
     <section class="card">
       <div class="section-head">
         <div>
           <h2 id="roomTitle">加载中……</h2>
           <p class="result-meta" id="roomMeta"></p>
+          <p class="room-countdown" id="roomCountdown" role="timer" aria-live="off"></p>
         </div>
         <span class="badge" id="roomStatus">…</span>
       </div>
 
-      <p class="result-reason hidden" id="winnerBox"></p>
-      <div class="stack" id="voteOptions" style="margin-top:14px"></div>
+      <p class="result-reason hidden" id="winnerBox" role="status" aria-live="polite"></p>
+      <div class="resolution-box hidden" id="resolutionBox" role="status" aria-live="polite"></div>
+      <div class="stack vote-options" id="voteOptions"></div>
 
-      <p class="message" id="voteMessage"></p>
+      <p class="message" id="voteMessage" role="status" aria-live="polite"></p>
 
-      <div class="filter-footer" style="margin-top:18px">
-        <span class="hint" id="voteTotal"></span>
+      <div class="filter-footer vote-footer">
+        <span class="hint" id="voteTotal" role="status" aria-live="polite"></span>
         <button class="btn btn-ghost btn-small" id="refreshBtn" type="button">刷新</button>
       </div>
 
-      <div class="operator-bar" style="margin-top:14px">
+      <section class="tie-actions hidden" id="tieActions" aria-labelledby="tieActionsTitle">
+        <div>
+          <h3 id="tieActionsTitle">平票后怎么办</h3>
+          <p class="hint">操作会记入投票记录，执行前需要再次确认。</p>
+        </div>
+        <div class="tie-action-grid">
+          <div class="tie-extend">
+            <label class="sr-only" for="extendMinutes">延长时间</label>
+            <select id="extendMinutes" aria-label="延长时间">
+              <option value="10" selected>10 分钟</option>
+              <option value="30">30 分钟</option>
+            </select>
+            <button class="btn btn-primary btn-small" id="extendTieBtn" type="button">延长投票</button>
+          </div>
+          <button class="btn btn-ghost btn-small" id="rematchBtn" type="button">只用并列项重投</button>
+          <button class="btn btn-danger btn-small" id="tiebreakBtn" type="button">随机裁决</button>
+        </div>
+        <p class="message" id="tieMessage" role="status" aria-live="polite"></p>
+      </section>
+
+      <div class="operator-bar vote-operator-bar">
         <span>结束投票</span>
+        <label class="sr-only" for="operator">操作人</label>
         <input id="operator" type="text" maxlength="20" value="发起人">
         <button class="btn btn-danger btn-small" id="closeBtn" type="button">结束</button>
         <span class="hint">截止前也可以手动结束</span>
