@@ -2,7 +2,7 @@
 
     python run.py                       # 全部用参考实现（数据在内存里，重启即清空）
     python run.py --real catalog,stats  # 只把数据管理、统计换成正式实现
-    python run.py --real all            # 全部正式实现（最终演示）
+    python run.py --real all            # 全部正式实现，菜品从 SQLite 读取
     python run.py --open                # 启动后用 Edge 应用模式打开首页
     python run.py --lan                 # 允许同一 Wi-Fi 的手机打开投票链接
 
@@ -104,14 +104,20 @@ def main() -> None:
     args = p.parse_args()
 
     real = parse_real(args.real)
+    seed_demo = real != set(COMPONENTS)
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
-    system = build(real, db_path=args.db)
+    system = build(real, db_path=args.db, seed_demo=seed_demo)
     app = create_app(system)
 
     print("组件来源：")
     for component in COMPONENTS:
         print(f"  {component:<11} {'正式实现' if component in real else '参考实现':<6}"
               f"  ({OWNERS[component]})")
+    if not seed_demo and not system.repo.list_dishes():
+        print("数据库暂无菜品。请先导入调研 CSV，再用 --db 指向导入后的 SQLite 文件。")
+        survey_db_path = "data/campus_eats.db" if args.db == ":memory:" else args.db
+        print('  python tools/import_survey.py surveys/ms-west-canteen-2026-12.csv '
+              f'--db "{survey_db_path}"')
     candidates = lan_ips() if args.lan else []
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     url = f"http://127.0.0.1:{args.port}"

@@ -1,6 +1,6 @@
 """决策与投票的接口。负责人：B（技术负责人，兼后端开发）。
 
-改动任何方法签名或行为约定，必须先在组里讨论，并同步修改 docs/04-接口契约.md 和契约测试。
+改动任何方法签名或行为约定，必须先在组里讨论，并同步修改 docs/08-实现计划.md §2 和契约测试。
 """
 from __future__ import annotations
 
@@ -50,25 +50,34 @@ class DecisionService(ABC):
     """“今天吃什么”：筛选候选 → 加权随机 → 记录历史。"""
 
     @abstractmethod
-    def candidates(self, filters: DecisionFilters) -> list[DishOption]:
+    def candidates(self, filters: DecisionFilters, *,
+                   client_id: str | None = None) -> list[DishOption]:
         """按 filters 返回候选（已排除不可售 / 不符合条件 / 最近抽到过的）。
         filters.exclude_recent=True 时 recent=True 的候选会被排除；
         排除后为空但本来有候选 → 不报错，返回全部候选（由 decide() 做兜底）。
-        完全没有候选 → NO_CANDIDATE。"""
+        完全没有候选 → NO_CANDIDATE。
+        正式实现按 client_id 判断最近记录，省略时使用全站记录。
+        """
 
     @abstractmethod
     def decide(self, filters: DecisionFilters,
-               mode: DecisionMode = DecisionMode.WHEEL) -> DecisionResult:
-        """加权随机抽一个，返回 winner + 最多 2 个备选，并写入决策历史。
+               mode: DecisionMode = DecisionMode.WHEEL, *, client_id: str | None = None,
+               weight_mode: str = "WEIGHTED") -> DecisionResult:
+        """随机抽一个，返回 winner + 最多 2 个备选，并写入决策历史。
 
-        权重 = 20 + round(平均评分 × 10) + min(近 30 天被抽中次数, 30)；
-        无评分按 0 算。备选从剩余候选里按同样权重重抽，不重复。
+        正式实现支持 WEIGHTED（默认）和 UNIFORM。
+        加权模式的权重为 20 + round(平均评分 × 10) + min(近 30 天被抽中次数, 30)。
+        无评分按 0 算，纯随机模式候选等权。备选从剩余候选里重抽。
+        client_id 用于保存匿名历史和隔离最近抽到的记录。
         如果候选全部是“最近抽到过”的，则忽略 recent 限制兜底，并在 reason 里说明。
         """
 
     @abstractmethod
-    def history(self, limit: int = 20) -> list[HistoryEntry]:
-        """决策历史，最新在前。菜品 / 地点被删掉的历史记录跳过。"""
+    def history(self, limit: int = 20, *, client_id: str | None = None) -> list[HistoryEntry]:
+        """正式实现按 client_id 查询历史，省略时返回全站历史。
+
+        最新在前，跳过菜品或地点已删除的记录。
+        """
 
 
 class VoteService(ABC):
@@ -98,3 +107,16 @@ class VoteService(ABC):
     @abstractmethod
     def list_rooms(self, limit: int = 20) -> list[VoteRoom]:
         """最近的房间（管理后台 / 首页入口用）。"""
+
+    @abstractmethod
+    def extend_room(self, code: str, operator: str, minutes: int) -> ResolvedVoteResult:
+        """将已结束的平票房间重新开放 10 或 30 分钟，保留原票。"""
+
+    @abstractmethod
+    def rematch(self, code: str, operator: str) -> ResolvedVoteResult:
+        """用已结束房间的并列选项发起一轮空白投票，并返回新分享码。"""
+
+    @abstractmethod
+    def tiebreak(self, code: str, operator: str,
+                 method: str = "RANDOM") -> ResolvedVoteResult:
+        """从已结束房间的并列选项中随机裁决，原始票数保留。"""

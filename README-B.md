@@ -25,6 +25,8 @@ python run.py --real decision,vote
 
 打开 [本地首页](http://127.0.0.1:3200/)，即可试用抽签、创建投票和改票。`--real decision` 或 `--real vote` 可单独启用一个正式服务。上述启动方式使用内存仓库，进程重启后会重新加载种子数据。
 
+正式验收使用 `python run.py --real all --db data/campus_eats.db`。首次启动会初始化 SQLite 和基础校区，空库会提示导入调研 CSV。使用 `tools/import_survey.py` 导入时指定同一数据库文件。已有 SQLite 文件中的数据由该模式读取。
+
 匿名历史、纯随机和平票后续可以从 Python 服务调用。下面的例子会抽签一次并读取同一客户端的历史。
 
 ```python
@@ -46,12 +48,12 @@ print(system.decision.history(limit=3, client_id="demo-client-01"))
 ## 测试
 
 ```bash
-python -m pytest tests/contract/test_decision.py tests/contract/test_vote.py tests/integration/test_flow.py -k "not test_full_flow or reference"
+python -m pytest tests/contract/test_decision.py tests/contract/test_vote.py tests/integration/test_flow.py
 python -m pytest -k reference
 python -m pytest tests/api/test_api.py
 ```
 
-在 Python 3.11 下，上述命令分别通过 51、67 和 12 项测试。目前全量正式联调会在 `SqliteRepository.initialize` 处报 `NotImplementedError`。[SQLite 仓库](campus_eats/model/repository.py)
+集成测试覆盖抽签、评价、投票和看板，也检查正式启动的空库提示及导入数据的重启读取。
 
 ## 代码入口与联调
 
@@ -62,6 +64,4 @@ python -m pytest tests/api/test_api.py
 | [wiring.py](campus_eats/wiring.py) | 正式组件选择和内存仓库组装 |
 | [test_decision.py](tests/contract/test_decision.py)、[test_vote.py](tests/contract/test_vote.py)、[test_flow.py](tests/integration/test_flow.py) | 抽签与投票契约、现有 HTTP 接口联调和全量集成 |
 
-- C 接入 `client_id` 持久化和按客户端查询，并实现平票操作记录的事务存储。[存储约定](campus_eats/decision/interfaces.py)
-- A 接入 v0.3 请求字段和路由，并联调平票结果的 `resolution` 序列化。[接口契约第 6 节](docs/04-接口契约.md#6-教师反馈增补接口v02-草案待实现)
-- D 接入随机模式、匿名历史和平票操作界面，并将抽签页相关文案统一为「最近抽到过」。[抽签页脚本](campus_eats/web/static/js/app.js)
+v0.3 的 SQLite 持久化、HTTP 路由和操作界面已在主分支接入。手工验收步骤见 [09 测试验收与运行](docs/09-测试验收与运行.md)。
