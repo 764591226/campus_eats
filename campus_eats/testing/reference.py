@@ -48,7 +48,7 @@ class MemoryRepository(Repository):
         self._next_review_id = 1
         self._initialized = False
 
-    def initialize(self, campuses, venues, dishes, reviews=()):
+    def initialize(self, campuses=(), venues=(), dishes=(), reviews=()):
         with self._lock:
             if self._initialized:
                 return
