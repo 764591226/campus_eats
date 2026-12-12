@@ -22,9 +22,11 @@ class Repository(ABC):
 
     # ----- 初始化 -----
     @abstractmethod
-    def initialize(self, campuses: Iterable[Campus], venues: Iterable[Venue],
-                   dishes: Iterable[Dish], reviews: Iterable[Review] = ()) -> None:
-        """建表；若还没有任何校区数据，则写入给定的初始数据。可重复调用（幂等）。"""
+    def initialize(self, campuses: Iterable[Campus] = (),
+                   venues: Iterable[Venue] = (),
+                   dishes: Iterable[Dish] = (),
+                   reviews: Iterable[Review] = ()) -> None:
+        """建表并按需写初始数据；不传数据时只建表。可重复调用（幂等）。"""
 
     # ----- 校区 / 就餐点 / 菜品 -----
     @abstractmethod
@@ -191,13 +193,16 @@ class SqliteRepository(Repository):
         return VoteBallot(row["room_code"], row["voter_token"],
                           row["option_id"], row["created_at"])
 
-    def initialize(self, campuses, venues, dishes, reviews=()):
+    def initialize(self, campuses=(), venues=(), dishes=(), reviews=()):
         campuses = tuple(campuses)
         venues = tuple(venues)
         dishes = tuple(dishes)
         reviews = tuple(reviews)
         schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with self._lock:
+            # 旧库的 decisions 可能还没有 client_id；须先补列，避免 schema.sql
+            # 中的复合索引在 executescript 阶段因列不存在而失败。
+            self._migrate_schema()
             self._conn.executescript(schema)
             self._migrate_schema()
             if self._conn.execute("SELECT 1 FROM campuses LIMIT 1").fetchone():
@@ -239,6 +244,11 @@ class SqliteRepository(Repository):
 
     def _migrate_schema(self) -> None:
         """升级已有数据库；不能因种子数据已存在而跳过。"""
+        exists = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decisions'"
+        ).fetchone()
+        if exists is None:
+            return
         columns = {
             row["name"]
             for row in self._conn.execute("PRAGMA table_info(decisions)").fetchall()

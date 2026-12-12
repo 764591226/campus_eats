@@ -58,6 +58,8 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_decisions_time ON decisions(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_decisions_client_time
+    ON decisions(client_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS vote_rooms (
     code        TEXT PRIMARY KEY,

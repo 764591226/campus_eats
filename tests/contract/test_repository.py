@@ -20,7 +20,9 @@ from campus_eats.model import (
     VoteOption,
     VoteRoom,
     VoteStatus,
+    seed,
 )
+from campus_eats.model.repository import SqliteRepository
 from campus_eats.wiring import build
 
 COMPONENT = "repository"
@@ -35,6 +37,37 @@ def test_seed_catalog(system):
     assert len(repo.list_dishes()) == 12
     assert repo.get_dish("ms_east_tomato_egg").name == "番茄炒蛋盖饭"
     assert repo.get_dish("no_such_dish") is None
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_initialize_can_create_empty_schema_without_demo_data(tmp_path, impl):
+    """正式运行可只建表，或只写基础校区，不应隐式写 DEMO / TAKEOUT。"""
+    empty = SqliteRepository(str(tmp_path / "empty.db"))
+    empty.initialize()
+    assert empty.list_campuses() == []
+    assert empty.list_venues() == []
+    assert empty.list_dishes() == []
+    tables = {
+        row["name"]
+        for row in empty._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }
+    assert {"campuses", "venues", "dishes", "reviews", "decisions"} <= tables
+    indexes = empty._conn.execute("PRAGMA index_list(decisions)").fetchall()
+    assert "idx_decisions_client_time" in {row["name"] for row in indexes}
+
+    base_only = SqliteRepository(str(tmp_path / "base-only.db"))
+    base_only.initialize(campuses=seed.CAMPUSES)
+    assert [campus.id for campus in base_only.list_campuses()] == ["ms", "nh"]
+    assert base_only.list_venues() == []
+    assert base_only.list_dishes() == []
+    assert base_only.list_reviews() == []
+
+    # 已初始化的正式库不能在后续调用中被演示夹具污染。
+    base_only.initialize(seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
+    assert base_only.list_venues() == []
+    assert base_only.list_dishes() == []
 
 
 def test_save_and_get_dish(system):
