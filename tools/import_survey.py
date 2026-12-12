@@ -5,8 +5,8 @@
     python tools/import_survey.py surveys/南湖校区.csv
 
 CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即可（按 venue_id 去重）。
-模板见 surveys/survey-template.csv。导入前请把 seed 里的演示数据理解为“占位”，
-答辩前用这个工具把真实调研结果导入 SQLite。
+模板见 surveys/survey-template.csv。导入只建表、写校区和 CSV 里的窗口 / 菜品，
+**不播种** seed 的 DEMO / TAKEOUT，因此 `--real all` 起来看到的就是调研数据本身。
 
 校验项（对应 docs/10 §3 字段规则、§4 数据质量检查、docs/09 §5 导入检查）：
 
@@ -19,8 +19,8 @@ CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即�
 
 `--dry-run` 只校验并打印统计，不写数据库。导入不删除已有数据；要重来请先备份再删库。
 
-依赖：C 完成 SqliteRepository 后可用。导入过程只调用 Repository，不经过业务服务，
-避免把“上架 / 售罄”等后台状态误改。
+直接用 C 的 `SqliteRepository` 写库，不经过 `wiring.build`——避开 build 里的种子数据，
+也避免把“上架 / 售罄”等后台状态误改。导入后会打印库内来源分布与 `--real all` 启动命令。
 """
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ import argparse
 import csv
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -166,6 +167,22 @@ def validate_campuses(venues: list[Venue], known_ids: set[str]) -> None:
             "请先补校区定义（seed.CAMPUSES 或管理后台），再重新导入。")
 
 
+def _report_db(repo, db_path: str) -> None:
+    """打印库内来源分布与启动方式；混着演示数据时明确提示。"""
+    counts = Counter(dish.source.value for dish in repo.list_dishes())
+    survey = counts.get(DishSource.SURVEY.value, 0)
+    demo = counts.get(DishSource.DEMO.value, 0)
+    takeout = counts.get(DishSource.TAKEOUT.value, 0)
+    print(f"库内现有 {sum(counts.values())} 道菜 / {len(repo.list_venues())} 个就餐点："
+          f"SURVEY {survey}、DEMO {demo}、TAKEOUT {takeout}")
+    if demo or takeout:
+        print(f"注意：库里还有 {demo + takeout} 道演示菜（DEMO {demo} / TAKEOUT {takeout}），"
+              "首页会一起显示。要只保留调研数据，先删库再重新导入：")
+        print(f"  del {db_path}")
+    print(f"启动：python run.py --real all --db {db_path}")
+    print("（--real all 只读 SQLite，不补演示数据；首页与管理后台见到的就是库里这些菜。）")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="导入线下调研 CSV")
     parser.add_argument("csv_path", type=Path)
@@ -188,16 +205,22 @@ def main() -> None:
         print("dry-run：只校验，未写数据库。")
         return
 
-    from campus_eats.wiring import build
-    system = build({"repository"}, db_path=args.db)
-    validate_campuses(venues, {c.id for c in system.repo.list_campuses()})
+    from campus_eats.model.repository import SqliteRepository
+
+    # 只建表 + 写校区，不播种 seed 的 DEMO / TAKEOUT：
+    # 08 §5.2 的数据模式要求 `--real all` 只读 SQLite、CSV 由人工导入，
+    # 库里混进演示菜就分不清哪些是调研结果了。
+    repo = SqliteRepository(args.db)
+    repo.initialize(seed.CAMPUSES, (), (), ())
+    validate_campuses(venues, {c.id for c in repo.list_campuses()})
     print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
     for venue in venues:
-        system.repo.save_venue(venue)
+        repo.save_venue(venue)
     for dish in dishes:
-        system.repo.save_dish(dish)
+        repo.save_dish(dish)
     print(f"已写入 {args.db}。同一个 dish_id 是覆盖写，重复导入不会产生重复菜；"
           "启动后可在管理后台看到。")
+    _report_db(repo, args.db)
 
 
 def _print_warnings(warnings: list[str]) -> None:
