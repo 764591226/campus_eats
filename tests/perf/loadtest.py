@@ -44,7 +44,7 @@ from werkzeug.serving import WSGIRequestHandler, make_server
 
 from campus_eats.model import Decision, DecisionMode, VoteOption, VoteRoom, seed
 from campus_eats.web.api import create_app
-from campus_eats.wiring import build
+from campus_eats.wiring import COMPONENTS, build
 
 DISH_IDS = [d.id for d in seed.DISHES]
 HOUR_MS = 3_600_000
@@ -159,6 +159,8 @@ def main() -> None:
 
     real = set() if not args.real else ({c.strip() for c in args.real.split(",")
                                          if c.strip()})
+    if "all" in real:                       # 与 run.py --real all 保持一致
+        real = set(COMPONENTS)
     logging.getLogger("werkzeug").setLevel(logging.ERROR)   # 别让访问日志刷屏
     rng = random.Random(2026)
     system = build(real, db_path=str(ROOT / "data" / "_perf.db"), rng=rng)

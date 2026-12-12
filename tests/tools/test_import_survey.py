@@ -130,3 +130,126 @@ def test_blank_rows_are_ignored(tmp_path) -> None:
     path.write_text((ROOT / "surveys" / "survey-template.csv").read_text(encoding="utf-8")
                     + "\n,,,,,,,,,,,,,,\n", encoding="utf-8")
     assert len(tool.read_rows(path)) == 3
+
+
+def test_cli_import_does_not_seed_demo(tmp_path) -> None:
+    """导入不播种 DEMO / TAKEOUT（08 §5.2 数据模式）。
+
+    否则 `--real all` 起来后库里混着演示菜，首页就分不清哪些是调研结果了。
+    这里真跑一次命令行，再读库核对来源分布。
+    """
+    import sqlite3
+    import subprocess
+
+    db = tmp_path / "fresh.db"
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "import_survey.py"),
+         str(ROOT / "surveys" / "survey-template.csv"), "--db", str(db)],
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    conn = sqlite3.connect(db)
+    try:
+        rows = dict(conn.execute("SELECT source, COUNT(*) FROM dishes GROUP BY source"))
+        dishes = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
+        campuses = {r[0] for r in conn.execute("SELECT id FROM campuses")}
+    finally:
+        conn.close()
+
+    assert dishes == 3, "模板 3 行应导入 3 道菜"
+    assert rows == {"SURVEY": 3}, f"不应出现 DEMO / TAKEOUT，实际 {rows}"
+    assert campuses == {"ms", "nh"}, "校区是结构性数据，必须建好（否则导入的菜无归属）"
+    assert "python run.py --real all" in result.stdout, "导入后要给出启动命令"
+
+
+# ------------------------------------------------------------------ 库内只剩 SURVEY
+#
+# 背景：`run.py` 起服务时 `wiring.build` 会无条件播种 seed，只要先启动过一次再导入，
+# 库里就混进 DEMO / TAKEOUT。导入工具必须自己把库收拾干净，而不是提示用户删库。
+
+def _seed_like_build(db) -> None:
+    """按 `wiring.build` 的方式播种：12 道演示菜 + 4 个演示窗口 + 若干评价。"""
+    from campus_eats.model import seed
+    from campus_eats.model.repository import SqliteRepository
+
+    SqliteRepository(str(db)).initialize(
+        seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
+
+
+def _run_cli(db, *extra: str, csv_path=None):
+    import subprocess
+
+    return subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "import_survey.py"),
+         str(csv_path or ROOT / "surveys" / "survey-template.csv"), "--db", str(db),
+         *extra],
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), timeout=120,
+        check=False,
+    )
+
+
+def test_import_purges_demo_data_left_by_build(tmp_path) -> None:
+    """先起过服务（库里有演示数据）再导入，结果必须只有 SURVEY 菜品。"""
+    import sqlite3
+
+    db = tmp_path / "mixed.db"
+    _seed_like_build(db)
+
+    result = _run_cli(db)
+    assert result.returncode == 0, result.stderr
+    assert "清理演示数据" in result.stdout, "要明确告诉运维清掉了多少演示数据"
+
+    conn = sqlite3.connect(db)
+    try:
+        rows = dict(conn.execute("SELECT source, COUNT(*) FROM dishes GROUP BY source"))
+        reviews = conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
+        seed_venues = conn.execute(
+            "SELECT COUNT(*) FROM venues WHERE id IN (?,?,?,?)",
+            ("ms_east", "ms_west", "nh_main", "nh_takeout")).fetchone()[0]
+    finally:
+        conn.close()
+
+    assert rows == {"SURVEY": 3}, f"正式导入后库内只能有 SURVEY，实际 {rows}"
+    assert reviews == 0, "演示菜的评价要一起清掉，否则留下指向已删菜品的孤儿评价"
+    assert seed_venues == 0, "空出来的演示窗口也要清掉，否则首页出现 0 道菜的空窗口"
+
+
+def test_import_is_idempotent_on_second_run(tmp_path) -> None:
+    """第二次导入没有演示数据可清，也不能把已导入的 SURVEY 菜删掉。"""
+    import sqlite3
+
+    db = tmp_path / "twice.db"
+    _seed_like_build(db)
+    assert _run_cli(db).returncode == 0
+
+    second = _run_cli(db)
+    assert second.returncode == 0, second.stderr
+    assert "清理演示数据" not in second.stdout, "第二次不应再报告清理"
+
+    conn = sqlite3.connect(db)
+    try:
+        rows = dict(conn.execute("SELECT source, COUNT(*) FROM dishes GROUP BY source"))
+    finally:
+        conn.close()
+    assert rows == {"SURVEY": 3}
+
+
+def test_dry_run_keeps_the_database_untouched(tmp_path) -> None:
+    """`--dry-run` 只校验：不能顺手把演示数据删了。"""
+    import sqlite3
+
+    db = tmp_path / "dry.db"
+    _seed_like_build(db)
+
+    result = _run_cli(db, "--dry-run")
+    assert result.returncode == 0, result.stderr
+
+    conn = sqlite3.connect(db)
+    try:
+        rows = dict(conn.execute("SELECT source, COUNT(*) FROM dishes GROUP BY source"))
+    finally:
+        conn.close()
+    assert rows.get("DEMO") == 9 and rows.get("TAKEOUT") == 3, "dry-run 不得改动库"
+    assert "dry-run" in result.stdout
