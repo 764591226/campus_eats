@@ -130,3 +130,35 @@ def test_blank_rows_are_ignored(tmp_path) -> None:
     path.write_text((ROOT / "surveys" / "survey-template.csv").read_text(encoding="utf-8")
                     + "\n,,,,,,,,,,,,,,\n", encoding="utf-8")
     assert len(tool.read_rows(path)) == 3
+
+
+def test_cli_import_does_not_seed_demo(tmp_path) -> None:
+    """导入不播种 DEMO / TAKEOUT（08 §5.2 数据模式）。
+
+    否则 `--real all` 起来后库里混着演示菜，首页就分不清哪些是调研结果了。
+    这里真跑一次命令行，再读库核对来源分布。
+    """
+    import sqlite3
+    import subprocess
+
+    db = tmp_path / "fresh.db"
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "import_survey.py"),
+         str(ROOT / "surveys" / "survey-template.csv"), "--db", str(db)],
+        capture_output=True, text=True, encoding="utf-8", cwd=str(ROOT), timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    conn = sqlite3.connect(db)
+    try:
+        rows = dict(conn.execute("SELECT source, COUNT(*) FROM dishes GROUP BY source"))
+        dishes = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
+        campuses = {r[0] for r in conn.execute("SELECT id FROM campuses")}
+    finally:
+        conn.close()
+
+    assert dishes == 3, "模板 3 行应导入 3 道菜"
+    assert rows == {"SURVEY": 3}, f"不应出现 DEMO / TAKEOUT，实际 {rows}"
+    assert campuses == {"ms", "nh"}, "校区是结构性数据，必须建好（否则导入的菜无归属）"
+    assert "python run.py --real all" in result.stdout, "导入后要给出启动命令"
