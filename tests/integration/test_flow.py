@@ -5,9 +5,16 @@
 """
 from __future__ import annotations
 
-from campus_eats.model import DecisionFilters, MealPeriod
+import sys
+from dataclasses import replace
+
+import pytest
+from flask import Flask
+
+import run
+from campus_eats.model import DecisionFilters, DishSource, MealPeriod, seed
 from campus_eats.web.api import create_app
-from campus_eats.wiring import build
+from campus_eats.wiring import COMPONENTS, build
 from tests.helpers import options
 
 ALL_REAL = True
@@ -78,3 +85,53 @@ def test_b_services_integrate_with_existing_http_api(clock):
     assert summary.json["decision_count"] == 1
     assert summary.json["vote_room_count"] == 1
     assert summary.json["ballot_count"] == 1
+
+
+def test_build_without_demo_data_preserves_imported_records(tmp_path):
+    db_path = str(tmp_path / "survey.db")
+    system = build(COMPONENTS, db_path=db_path, seed_demo=False)
+    assert [campus.id for campus in system.repo.list_campuses()] == ["ms", "nh"]
+    assert system.repo.list_venues() == []
+    assert system.repo.list_dishes() == []
+    assert system.repo.list_reviews() == []
+
+    venue = replace(seed.VENUES[0], id="ms_survey_window")
+    dish = replace(seed.DISHES[0], id="ms_survey_dish", venue_id=venue.id,
+                   source=DishSource.SURVEY)
+    system.repo.save_venue(venue)
+    system.repo.save_dish(dish)
+    restarted = build(COMPONENTS, db_path=db_path, seed_demo=False)
+    client = create_app(restarted).test_client()
+    assert [item["id"] for item in client.get("/api/dishes").json] == [dish.id]
+    assert restarted.repo.list_dishes() == [dish]
+    draw = client.post("/api/decisions", json={"filters": {"campus_id": "ms"}})
+    assert draw.status_code == 201
+    assert draw.json["winner"]["dish"]["source"] == "SURVEY"
+
+
+@pytest.mark.parametrize("mode", ["", "decision,vote", "all"])
+def test_cli_startup_chooses_the_documented_data_mode(mode, tmp_path, monkeypatch, capsys):
+    db_path = str(tmp_path / "new.db")
+    argv = ["run.py", "--db", db_path]
+    if mode:
+        argv += ["--real", mode]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    def verify_startup(app, **kwargs):
+        client = app.test_client()
+        dishes = client.get("/api/dishes").json
+        if mode == "all":
+            assert dishes == []
+            decision = client.post("/api/decisions", json={"filters": {"campus_id": "ms"}})
+            assert decision.status_code == 409
+            assert "导入调研 CSV" in decision.json["error"]["message"]
+        else:
+            assert {dish["source"] for dish in dishes} == {"DEMO", "TAKEOUT"}
+
+    monkeypatch.setattr(Flask, "run", verify_startup)
+    run.main()
+    stdout = capsys.readouterr().out
+    if mode == "all":
+        assert "tools/import_survey.py" in stdout and db_path in stdout
+    else:
+        assert "tools/import_survey.py" not in stdout

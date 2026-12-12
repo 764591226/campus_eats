@@ -373,6 +373,7 @@ class RefCatalogService(CatalogService):
 # ====================================================================== 决策（B）
 
 class RefDecisionService(DecisionService):
+    """接收 v0.3 参数，参考模式沿用 v0.1 的抽签和历史行为。"""
 
     def __init__(self, repo, catalog, clock, rng=None):
         self.repo = repo
@@ -386,7 +387,7 @@ class RefDecisionService(DecisionService):
         since = self.clock.now_ms() - days * 24 * 60 * 60 * 1000
         return {d.dish_id for d in self.repo.list_decisions(since_ms=since)}
 
-    def candidates(self, filters):
+    def candidates(self, filters, *, client_id=None):
         if not isinstance(filters, DecisionFilters):
             raise CampusError(ErrorCode.INVALID_ARGUMENT, "filters 类型不正确")
         if not 0 <= filters.recent_days <= 60:
@@ -441,7 +442,8 @@ class RefDecisionService(DecisionService):
     def _weight(option: DishOption, popularity: Counter) -> int:
         return 20 + round(option.rating.average * 10) + min(popularity[option.dish.id], 30)
 
-    def decide(self, filters, mode=DecisionMode.WHEEL):
+    def decide(self, filters, mode=DecisionMode.WHEEL, *, client_id=None,
+               weight_mode="WEIGHTED"):
         if not isinstance(mode, DecisionMode):
             raise CampusError(ErrorCode.INVALID_ARGUMENT, "mode 取值不正确")
         options = self.candidates(filters)
@@ -475,7 +477,7 @@ class RefDecisionService(DecisionService):
         parts.append(f"近 30 天被抽中 {count} 次" if count else "还没有被抽中过")
         return DecisionResult(decision, winner, tuple(alternatives), " · ".join(parts))
 
-    def history(self, limit=20):
+    def history(self, limit=20, *, client_id=None):
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise CampusError(ErrorCode.INVALID_ARGUMENT, "limit 需要是 1–100 的整数")
         result = []
@@ -585,6 +587,19 @@ class RefVoteService(VoteService):
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise CampusError(ErrorCode.INVALID_ARGUMENT, "limit 需要是 1–100 的整数")
         return self.repo.list_vote_rooms(limit=limit)
+
+    @staticmethod
+    def _unsupported_tie_action():
+        raise CampusError(ErrorCode.INVALID_STATE, "当前运行的版本还不支持平票后续操作")
+
+    def extend_room(self, code, operator, minutes):
+        self._unsupported_tie_action()
+
+    def rematch(self, code, operator):
+        self._unsupported_tie_action()
+
+    def tiebreak(self, code, operator, method="RANDOM"):
+        self._unsupported_tie_action()
 
 
 # ====================================================================== 统计（C）
