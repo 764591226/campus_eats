@@ -14,7 +14,7 @@
 | C · SQLite Repository / Catalog / Stats | ✅ 已合并；real 34/34；`client_id` 与平票结果持久化完成 |
 | D · 抽签 / 投票页面 | ✅ 已合并；v0.3 界面已接；待 V-01～V-11 与 DEF-03 回归 |
 | E · 评价 / 测试运维 | ✅ 已合并；real 53/53；待 SQLite 版 NFR-02 重测、双设备投票验证 |
-| F · 后台 / UI / 文档 | ✅ 后台、`theme.css`、`docs/` 文档集已合并；待同步 `docs/08 §5.2`、RTM 与截图归档 |
+| F · 后台 / UI / 文档 | ✅ 后台、`theme.css`、`docs/` 文档集已合并；待同步 `docs/02`、`docs/05` RTM、`docs/09` 与截图归档 |
 | v0.3 教师反馈增补 | ✅ 代码已实现（FR-06～FR-08、FR-16）；🟡 `docs/09 §3.4` 的 V-01～V-11 手工验收未执行 |
 
 > 当前所有正式实现均已合并，`python run.py --real all --open` 可直接启动。v0.3 代码已完成，但 V-01～V-11 尚未验收，答辩时不要把“已实现”说成“已验收”。
