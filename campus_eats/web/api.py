@@ -1,12 +1,13 @@
 """HTTP 接口层。负责人：A（项目 / 产品负责人）。
 
 这一层只做三件事：解析请求 → 调服务 → 把结果转成 JSON。不写业务规则。
-接口清单与示例见 docs/04-接口契约.md 第 3 节；验收标准是 tests/api/test_api.py。
+接口契约见 docs/08-实现计划.md §2；验收标准是 tests/api/test_api.py。
 
 错误统一返回：HTTP 状态码 + {"error": {"code": "...", "message": "...", "details": {...}}}
 """
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 from flask import Blueprint, Flask, jsonify, request, send_from_directory
@@ -69,6 +70,30 @@ def bool_arg(name: str, default: bool = False) -> bool:
     if value in ("0", "false", "no", "off"):
         return False
     raise CampusError(ErrorCode.INVALID_ARGUMENT, f"{name} 只接受 true / false")
+
+
+def _supports(func, *names: str) -> bool:
+    """判断服务方法是否接受这些 v0.3 参数（参考实现可能还停留在 v0.1）。"""
+    params = inspect.signature(func).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    return all(name in params for name in names)
+
+
+def _require_tie_actions(vote) -> None:
+    """参考实现没有平票后续方法时，给前端一个可读的 409，而不是 500。"""
+    if not all(hasattr(vote, name) for name in ("extend_room", "rematch", "tiebreak")):
+        raise CampusError(ErrorCode.INVALID_STATE,
+                          "当前运行的版本还不支持平票后续操作")
+
+
+def _vote_payload(result):
+    """to_jsonable(VoteResult) 只输出基础字段，平票后续要补 resolution。"""
+    data = to_jsonable(result)
+    resolution = getattr(result, "resolution", None)
+    if isinstance(data, dict) and resolution is not None:
+        data["resolution"] = to_jsonable(resolution)
+    return data
 
 
 def create_app(system: System) -> Flask:
@@ -154,13 +179,22 @@ def create_app(system: System) -> Flask:
     @api.post("/decisions")
     def decide():
         data = body()
-        mode = (data.get("mode") or "WHEEL")
+        mode = enum_arg(DecisionMode, data.get("mode") or "WHEEL", "mode")
+        v03 = {name: data[name] for name in ("client_id", "weight_mode")
+               if name in data}
+        # 旧参考实现没有 v0.3 参数：只传 v0.1 字段时保持原行为，不因前端多传字段报错。
+        if v03 and not _supports(s.decision.decide, *v03):
+            v03 = {}
         return ok(s.decision.decide(filters_from_dict(data.get("filters")),
-                                    enum_arg(DecisionMode, mode, "mode")), 201)
+                                    mode, **v03), 201)
 
     @api.get("/decisions")
     def history():
-        return ok(s.decision.history(int_arg("limit", 20)))
+        limit = int_arg("limit", 20)
+        client_id = request.args.get("client_id") or None
+        if client_id is not None and _supports(s.decision.history, "client_id"):
+            return ok(s.decision.history(limit, client_id=client_id))
+        return ok(s.decision.history(limit))
 
     # ---------------- 评价 ----------------
     @api.post("/reviews")
@@ -201,6 +235,26 @@ def create_app(system: System) -> Flask:
     @api.post("/votes/<code>/close")
     def close_vote(code):
         return ok(s.vote.close_room(code, body().get("operator", "")))
+
+    @api.post("/votes/<code>/extend")
+    def extend_vote(code):
+        data = body()
+        _require_tie_actions(s.vote)
+        return ok(_vote_payload(s.vote.extend_room(
+            code, data.get("operator", ""), data.get("minutes", 10))))
+
+    @api.post("/votes/<code>/rematch")
+    def rematch_vote(code):
+        data = body()
+        _require_tie_actions(s.vote)
+        return ok(_vote_payload(s.vote.rematch(code, data.get("operator", ""))))
+
+    @api.post("/votes/<code>/tiebreak")
+    def tiebreak_vote(code):
+        data = body()
+        _require_tie_actions(s.vote)
+        return ok(_vote_payload(s.vote.tiebreak(
+            code, data.get("operator", ""), data.get("method", "RANDOM"))))
 
     @api.get("/rooms")
     def rooms():

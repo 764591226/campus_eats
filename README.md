@@ -4,20 +4,20 @@
 >
 > 本文是项目 README。**新文档集在 [`docs/`](docs/README.md)**，按课程 `SDD.pdf` 的九个模块重组并精简了旧 `archive/docs/01–10`；答辩、评审与新提交以 `README.md` + `docs/` 为准。
 
-## 仓库状态（2026-12-08）
+## 仓库状态（2026-12-12）
 
 | 项 | 状态 |
 |---|---|
-| 参考实现 / 契约测试 | ✅ `pytest -k reference` 67 项全绿 |
-| A · HTTP 接口层 / `/api/admin/*` | ✅ `tests/api/test_api.py` 12 项全绿 |
-| B · 决策 / 投票正式实现 | ⏳ `NotImplementedError`，按 08 §5 分工完成 |
-| C · SQLite Repository / Catalog / Stats | ⏳ `NotImplementedError`，按 08 §5 分工完成 |
-| E · 评价服务正式实现 | ⏳ `NotImplementedError`，按 08 §5 分工完成 |
-| D · 抽签 / 投票页面 | 🟡 主要交互可用，按 UI 规范复核 |
-| F · 后台页面 / UI 规范 / 文档 | ✅ 后台第一轮走查、`theme.css` token、doc 文档集 |
-| v0.3 教师反馈增补 | ⏳ 已登记（FR-06～FR-08、FR-16），代码未实现 |
+| 全量测试 | ✅ `pytest` 全绿（0 failed / 0 error）；`pytest -k reference` 全绿 |
+| A · HTTP 接口层 / `/api/admin/*` | ✅ `tests/api/test_api.py` 22 项全绿；v0.3 `client_id` / `weight_mode` / 平票路由已接；待组织最终验收 |
+| B · 决策 / 投票正式实现 | ✅ 已合并；real 29/29，集成 real 2/2；v0.3 纯随机 / 匿名历史 / 平票后续完成 |
+| C · SQLite Repository / Catalog / Stats | ✅ 已合并；real 34/34；`client_id` 与平票结果持久化完成 |
+| D · 抽签 / 投票页面 | ✅ 已合并；v0.3 界面已接；待 V-01～V-11 与 DEF-03 回归 |
+| E · 评价 / 测试运维 | ✅ 已合并；real 53/53；待 SQLite 版 NFR-02 重测、双设备投票验证 |
+| F · 后台 / UI / 文档 | ✅ 后台、`theme.css`、`docs/` 文档集已合并；待同步 `docs/08 §5.2`、RTM 与截图归档 |
+| v0.3 教师反馈增补 | ✅ 代码已实现（FR-06～FR-08、FR-16）；🟡 `docs/09 §3.4` 的 V-01～V-11 手工验收未执行 |
 
-> 看到 `pytest` 里 B/C/E 的“未实现”不是失败：这是脚手架设计。先跑 `pytest -k reference`，它应始终全绿。v0.3 未实现项在文档中统一标“待实现”，不要在答辩时声称已完成。
+> 当前所有正式实现均已合并，`python run.py --real all --open` 可直接启动。v0.3 代码已完成，但 V-01～V-11 尚未验收，答辩时不要把“已实现”说成“已验收”。
 
 ## 快速开始
 
@@ -55,10 +55,10 @@ python run.py --port 3300            # 换端口
 
 - **抽签 / 转盘**：按校区、时段、预算、分类、口味筛选；排除“不吃辣”、最近 7 天抽到过的、指定不要的菜；按评分与近 30 天热度加权随机，返回最多 2 个备选。
 - **评分与评论**：1–5 星、昵称、≤200 字；同一人同一道菜每天一条；平均分与分布进入抽签权重。
-- **群体投票**：6 位分享码，2–8 个候选地点，一人一票、可改票、到点自动截止；平票明确提示，v0.3 补延长 / 新一轮 / 随机裁决。
+- **群体投票**：6 位分享码，2–8 个候选地点，一人一票、可改票、到点自动截止；平票明确提示；v0.3 已实现延长 / 并列项新一轮 / 随机裁决。
 - **管理后台**：菜品 / 窗口新增与修改、上下架、评价管理、数据看板（抽签次数、评价、评分、投票参与、热门菜 Top5）。
 - **多校区 + 真实调研**：马房山、南湖；演示数据标 `DEMO`，调研数据按 10 §3 导入并显示来源。
-- **v0.3（待实现）**：匿名 `client_id` 隔离历史与“最近抽到过”；加权 / 纯随机；文案口径；平票后续。
+- **v0.3（已实现，待验收）**：匿名 `client_id` 隔离历史与“最近抽到过”；加权 / 纯随机；文案口径；平票后续；对应 V-01～V-11 手工验收待执行。
 
 ## 六个人怎么分工
 
@@ -137,11 +137,11 @@ pytest                 # 看所有人的进度表
 pytest -k real         # 只看正式实现
 ```
 
-当前基线：`pytest -k reference` 67 项通过；`tests/api/test_api.py` 12 项通过。B/C/E 的 `real` 仍是 `NotImplementedError`；F 的 UI / 文档走 [09 §3](docs/09-测试验收与运行.md#3-手工验收清单) 手工验收，不计入自动进度表。界面验收清单在 09 §3；调研导入检查在 09 §5。
+当前基线：`pytest` 全绿（0 failed / 0 error）；`pytest -k reference` 全绿；`tests/api/test_api.py` 22 项通过。v0.3 代码已实现，V-01～V-11 与 F 的 UI / 文档走 [09 §3](docs/09-测试验收与运行.md#3-手工验收清单) 手工验收，不计入自动进度表。界面验收清单在 09 §3；调研导入检查在 09 §5。
 
 ## Git 协作
 
-- 每人一个分支：`feat/web-a`、`feat/decision-b`、`feat/data-c`、`feat/frontend-d`、`feat/qa-e`、`feat/ui-docs-f`；
+- 每人一个分支：`feat/api-a`、`feat/decision-b`、`feat/data-c`、`feat/frontend-d`、`feat/qa-e`、`feat/ui-docs-f`；
 - 合并到 `main` 前：`pytest -k reference` 全绿 + 至少 1 人 review；
 - 改接口：走 [08 §2.4](docs/08-实现计划.md#24-错误码与变更流程)，同时改文档、`interfaces.py` 文档字符串、契约测试；
 - 不提交 `data/`、`*.db`、含个人信息的调研原始材料；仓库只放脱敏 CSV 与模板；
