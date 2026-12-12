@@ -101,6 +101,8 @@ class DecisionServiceImpl(DecisionService):
                                           recent=dish.id in recent_ids))
 
         if not options:
+            if not self.repo.list_dishes():
+                raise CampusError(ErrorCode.NO_CANDIDATE, "暂无菜品数据，请先导入调研 CSV")
             raise CampusError(ErrorCode.NO_CANDIDATE, "没有符合条件的菜，放宽一个筛选条件试试")
         options.sort(key=lambda option: option.dish.id)
         if filters.exclude_recent:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from campus_eats.decision.interfaces import VoteResolution
+from campus_eats.decision.interfaces import DecisionService, VoteResolution, VoteService
 from campus_eats.model import Clock, Decision, Repository, SystemClock, VoteRoom, seed
 from campus_eats.testing import reference as ref
 
@@ -62,14 +62,15 @@ class System:
     repo: Repository
     reviews: object
     catalog: object
-    decision: object
-    vote: object
+    decision: DecisionService
+    vote: VoteService
     stats: object
     real: frozenset[str]
 
 
 def build(real=frozenset(), *, db_path: str = "data/campus_eats.db",
-          clock: Clock | None = None, rng=None) -> System:
+          seed_demo: bool = True, clock: Clock | None = None, rng=None) -> System:
+    """组装指定组件。正式启动关闭演示种子时，仅初始化基础校区。"""
     from campus_eats.catalog.catalog_service import CatalogServiceImpl, StatsServiceImpl
     from campus_eats.decision.decision_service import (DecisionServiceImpl,
                                                        VoteServiceImpl)
@@ -89,7 +90,10 @@ def build(real=frozenset(), *, db_path: str = "data/campus_eats.db",
         repo = _DecisionVoteMemoryRepository()
     else:
         repo = ref.MemoryRepository()
-    repo.initialize(seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
+    if seed_demo:
+        repo.initialize(seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
+    else:
+        repo.initialize(seed.CAMPUSES, (), ())
 
     reviews = (ReviewServiceImpl if "reviews" in real else ref.RefReviewService)(repo, clock)
     catalog = (CatalogServiceImpl if "catalog" in real else ref.RefCatalogService)(
