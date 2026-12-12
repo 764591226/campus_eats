@@ -4,6 +4,13 @@
 """
 from __future__ import annotations
 
+import random
+import sqlite3
+from dataclasses import replace
+
+import pytest
+
+from campus_eats.decision.interfaces import ClientDecision, VoteResolution
 from campus_eats.model import (
     Decision,
     DecisionMode,
@@ -17,6 +24,7 @@ from campus_eats.model import (
 from campus_eats.wiring import build
 
 COMPONENT = "repository"
+FULL_STACK = {"repository", "catalog", "reviews", "decision", "vote", "stats"}
 
 
 def test_seed_catalog(system):
@@ -97,6 +105,98 @@ def test_data_survives_restart(tmp_path, clock):
     second = build({"repository"}, db_path=db, clock=clock)
     assert second.repo.get_dish("persist_dish").name == "持久菜"
     assert second.repo.list_reviews(dish_id="persist_dish")[0].rating == 5
+
+
+def test_client_decisions_are_isolated_and_survive_restart(tmp_path, clock):
+    db = str(tmp_path / "client-decisions.db")
+    first = build({"repository"}, db_path=db, clock=clock)
+    client_a = "client-aaaaaaaa"
+    client_b = "client-bbbbbbbb"
+    decision_a = ClientDecision("DA", "nh_main_sour_noodle", "nh_main",
+                                DecisionMode.WHEEL, 1000, client_a)
+    decision_b = ClientDecision("DB", "ms_east_tomato_egg", "ms_east",
+                                DecisionMode.LOTTERY, 2000, client_b)
+    first.repo.save_decision(decision_a)
+    first.repo.save_decision(decision_b)
+
+    second = build({"repository"}, db_path=db, clock=clock)
+    assert second.repo.list_decisions(client_id=client_a) == [decision_a]
+    assert second.repo.list_decisions(client_id=client_b) == [decision_b]
+    assert second.repo.list_decisions() == [decision_b, decision_a]
+
+
+def test_existing_database_migrates_client_id_before_seed_shortcut(tmp_path, clock):
+    db = tmp_path / "legacy.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TABLE campuses (id TEXT PRIMARY KEY, name TEXT NOT NULL, aliases TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO campuses VALUES ('legacy', '旧校区', '[]')")
+        conn.execute(
+            """CREATE TABLE decisions (
+                   decision_id TEXT PRIMARY KEY,
+                   dish_id TEXT NOT NULL,
+                   venue_id TEXT NOT NULL,
+                   mode TEXT NOT NULL,
+                   created_at INTEGER NOT NULL
+               )"""
+        )
+        conn.execute(
+            "INSERT INTO decisions VALUES ('OLD1', 'dish', 'venue', 'WHEEL', 1234)"
+        )
+
+    system = build({"repository"}, db_path=str(db), clock=clock)
+    migrated = system.repo.list_decisions()
+    assert len(migrated) == 1 and migrated[0].client_id is None
+    columns = system.repo._conn.execute("PRAGMA table_info(decisions)").fetchall()
+    indexes = system.repo._conn.execute("PRAGMA index_list(decisions)").fetchall()
+    assert "client_id" in {row["name"] for row in columns}
+    assert "idx_decisions_client_time" in {row["name"] for row in indexes}
+
+
+@pytest.mark.parametrize("impl", ["real"])
+def test_vote_resolution_transaction_rolls_back_on_failure(system):
+    room = VoteRoom("ROLL22", "回滚测试", (VoteOption("a", "A"), VoteOption("b", "B")),
+                    "发起人", 1000, 2000, VoteStatus.OPEN)
+    system.repo.save_vote_room(room)
+    closed = replace(room, status=VoteStatus.CLOSED)
+    invalid = VoteResolution("REMATCH", "发起人", 2000, new_room_code="NOPE22")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        system.repo.save_vote_resolution(closed, invalid)
+
+    assert system.repo.get_vote_room(room.code) == room
+    assert system.repo.get_vote_resolution(room.code) is None
+
+
+def _closed_tie(system, title):
+    room = system.vote.create_room(
+        title, (VoteOption("a", "一食堂"), VoteOption("b", "二食堂")),
+        60_000, "发起人")
+    system.vote.cast_vote(room.code, "token-aaaa", "a")
+    system.vote.cast_vote(room.code, "token-bbbb", "b")
+    system.vote.close_room(room.code, "发起人")
+    return room
+
+
+def test_vote_resolutions_survive_full_sqlite_restart(tmp_path, clock):
+    db = str(tmp_path / "vote-resolutions.db")
+    first = build(FULL_STACK, db_path=db, clock=clock, rng=random.Random(1234))
+
+    extended_room = _closed_tie(first, "延长")
+    extended = first.vote.extend_room(extended_room.code, "发起人", 10)
+
+    rematched_room = _closed_tie(first, "重投")
+    rematched = first.vote.rematch(rematched_room.code, "发起人")
+
+    decided_room = _closed_tie(first, "随机裁决")
+    decided = first.vote.tiebreak(decided_room.code, "发起人")
+
+    second = build(FULL_STACK, db_path=db, clock=clock, rng=random.Random(1234))
+    assert second.vote.get_room(extended_room.code) == extended
+    assert second.vote.get_room(rematched_room.code) == rematched
+    assert second.vote.get_room(rematched.resolution.new_room_code).total_votes == 0
+    assert second.vote.get_room(decided_room.code) == decided
 
 
 def test_missing_campus_is_none(system):

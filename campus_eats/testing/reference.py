@@ -116,10 +116,12 @@ class MemoryRepository(Repository):
         with self._lock:
             self._decisions[decision.decision_id] = decision
 
-    def list_decisions(self, *, since_ms=None, limit=None):
+    def list_decisions(self, *, since_ms=None, limit=None, client_id=None):
         with self._lock:
             result = [d for d in self._decisions.values()
-                      if since_ms is None or d.created_at >= since_ms]
+                      if (since_ms is None or d.created_at >= since_ms)
+                      and (client_id is None
+                           or getattr(d, "client_id", None) == client_id)]
         result.sort(key=lambda d: d.created_at, reverse=True)
         return result[:limit] if limit is not None else result
 
