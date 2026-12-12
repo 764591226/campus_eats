@@ -1,6 +1,7 @@
 """HTTP 接口测试。负责人：A（项目 / 产品负责人）。
 
-后端用参考实现，验证 URL、请求 / 响应 JSON、错误映射。界面交互在 05 号文档 §5 手工验收。
+v0.1 用例用参考实现，v0.3 用例用正式服务；另有一条全正式实现（SQLite）冒烟。
+验证 URL、请求 / 响应 JSON、错误映射；界面交互见 docs/09 §3。
 """
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import random
 import pytest
 
 from campus_eats.web.api import create_app
-from campus_eats.wiring import build
+from campus_eats.wiring import COMPONENTS, build
 
 OWNER = "A 项目/产品"
 
@@ -25,6 +26,16 @@ def client(ref_system):
 def v03_client(clock):
     """v0.3 接口用 B 的正式服务 + 内存仓库，不依赖 C 的 SqliteRepository。"""
     system = build({"decision", "vote"}, clock=clock, rng=random.Random(1234))
+    app = create_app(system)
+    app.testing = True
+    return app.test_client()
+
+
+@pytest.fixture
+def real_client(clock):
+    """全正式实现（C 的 SQLite + B 的服务），验证 HTTP 层与最终装配的兼容性。"""
+    system = build(set(COMPONENTS), db_path=":memory:", clock=clock,
+                   rng=random.Random(1234))
     app = create_app(system)
     app.testing = True
     return app.test_client()
@@ -345,3 +356,35 @@ def test_vote_tie_actions_graceful_on_reference(client):
                        json={"operator": "发起人", "minutes": 10})
     assert resp.status_code == 409
     assert error_code(resp) == "INVALID_STATE"
+
+
+def test_decide_v03_works_on_full_real_stack(real_client):
+    resp = real_client.post("/api/decisions", json={
+        "client_id": "client-real-0001",
+        "weight_mode": "UNIFORM",
+        "filters": {"campus_id": "nh"},
+        "mode": "WHEEL",
+    })
+    assert resp.status_code == 201
+    data = resp.get_json()
+    assert data["decision"]["client_id"] == "client-real-0001"
+    assert "纯随机" in data["reason"]
+
+    mine = real_client.get(
+        "/api/decisions?client_id=client-real-0001").get_json()
+    assert [row["decision"]["decision_id"] for row in mine] == [
+        data["decision"]["decision_id"]]
+    assert real_client.get(
+        "/api/decisions?client_id=client-real-0002").get_json() == []
+
+
+def test_vote_extend_resolution_on_full_real_stack(real_client):
+    code, closed = _tied_room(real_client)
+    resp = real_client.post(f"/api/votes/{code}/extend",
+                            json={"operator": "发起人", "minutes": 10})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["room"]["status"] == "OPEN"
+    assert data["total_votes"] == 2
+    assert data["room"]["closes_at"] == closed["room"]["closes_at"] + 10 * 60_000
+    assert data["resolution"]["method"] == "EXTEND"

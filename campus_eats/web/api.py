@@ -1,7 +1,7 @@
 """HTTP 接口层。负责人：A（项目 / 产品负责人）。
 
 这一层只做三件事：解析请求 → 调服务 → 把结果转成 JSON。不写业务规则。
-接口清单与示例见 docs/04-接口契约.md 第 3 节；验收标准是 tests/api/test_api.py。
+接口契约见 docs/08-实现计划.md §2；验收标准是 tests/api/test_api.py。
 
 错误统一返回：HTTP 状态码 + {"error": {"code": "...", "message": "...", "details": {...}}}
 """
