@@ -6,7 +6,8 @@
 
 CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即可（按 venue_id 去重）。
 模板见 surveys/survey-template.csv。导入只建表、写校区和 CSV 里的窗口 / 菜品，
-**不播种** seed 的 DEMO / TAKEOUT，因此 `--real all` 起来看到的就是调研数据本身。
+**不播种** seed 的 DEMO / TAKEOUT；库里若已有演示数据（先起过服务再导入就会这样），
+会在导入前清掉，因此 `--real all` 起来看到的就是调研数据本身。
 
 校验项（对应 docs/10 §3 字段规则、§4 数据质量检查、docs/09 §5 导入检查）：
 
@@ -17,10 +18,12 @@ CSV 一行对应一道菜；同一窗口的多道菜重复填写窗口字段即�
 4. 同一 `dish_id` 重复出现按“后者覆盖”处理并提示——重复导入幂等，不产生重复菜；
 5. 标签不在词表内只提示不拦截（新词要先在群里确认，见 docs/10 §3）。
 
-`--dry-run` 只校验并打印统计，不写数据库。导入不删除已有数据；要重来请先备份再删库。
+`--dry-run` 只校验并打印统计，不写数据库。导入不删除已有 SURVEY 数据；
+演示数据（DEMO / TAKEOUT）与其空出来的演示窗口会被清理，重复导入幂等。
 
 直接用 C 的 `SqliteRepository` 写库，不经过 `wiring.build`——避开 build 里的种子数据，
-也避免把“上架 / 售罄”等后台状态误改。导入后会打印库内来源分布与 `--real all` 启动命令。
+也避免把“上架 / 售罄”等后台状态误改。导入后会校验库内只剩 SURVEY 菜品，并打印来源分布
+与 `--real all` 启动命令。
 """
 from __future__ import annotations
 
@@ -57,6 +60,8 @@ TAG_VOCAB = frozenset({
     "招牌", "便宜", "实惠", "套餐", "早餐", "夜宵", "热乎", "解辣",
     "外卖", "轻食", "快餐",
 })
+
+SURVEY = DishSource.SURVEY.value
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -167,18 +172,56 @@ def validate_campuses(venues: list[Venue], known_ids: set[str]) -> None:
             "请先补校区定义（seed.CAMPUSES 或管理后台），再重新导入。")
 
 
-def _report_db(repo, db_path: str) -> None:
-    """打印库内来源分布与启动方式；混着演示数据时明确提示。"""
+def purge_demo_data(repo) -> tuple[int, int, int]:
+    """清掉库内非 SURVEY 的菜品，返回（菜品, 评价, 就餐点）删除条数。
+
+    为什么要清：`run.py` 起服务时 `wiring.build` 会无条件播种 seed 的 DEMO / TAKEOUT，
+    只要先启动过一次再导入，库里就会残留演示菜，首页分不清哪些是调研结果。
+    导入工具的目标状态是“只有 SURVEY 菜品”，所以这里主动清理，而不是让用户删库重来。
+
+    只删 `source <> SURVEY` 的行和因此空出来的 seed 演示窗口（`seed.VENUES` 里、
+    已无任何菜品引用的）。人工导入的 SURVEY 菜品、自建窗口、评价历史都不动。
+    先删评价是满足 `reviews.dish_id -> dishes(id)` 的外键约束（该外键没有级联）。
+    """
+    conn = repo._conn
+    seed_venue_ids = [venue.id for venue in seed.VENUES]
+    with repo._lock, conn:
+        removed_reviews = conn.execute(
+            "DELETE FROM reviews WHERE dish_id IN "
+            "(SELECT id FROM dishes WHERE source <> ?)", (SURVEY,)).rowcount
+        removed_dishes = conn.execute(
+            "DELETE FROM dishes WHERE source <> ?", (SURVEY,)).rowcount
+        removed_venues = 0
+        if seed_venue_ids:
+            placeholders = ",".join("?" * len(seed_venue_ids))
+            removed_venues = conn.execute(
+                f"""DELETE FROM venues WHERE id IN ({placeholders})
+                    AND NOT EXISTS (SELECT 1 FROM dishes WHERE venue_id = venues.id)""",
+                seed_venue_ids).rowcount
+    return removed_dishes, removed_reviews, removed_venues
+
+
+def ensure_survey_only(repo) -> None:
+    """兜底断言：正式导入后库里不能有非 SURVEY 菜品，否则以非零码退出。"""
     counts = Counter(dish.source.value for dish in repo.list_dishes())
-    survey = counts.get(DishSource.SURVEY.value, 0)
+    leftovers = {source: n for source, n in counts.items() if source != SURVEY}
+    if leftovers:
+        detail = "、".join(f"{source} {n}" for source, n in sorted(leftovers.items()))
+        raise SystemExit(
+            f"导入后库里仍有非 SURVEY 菜品（{detail}）。"
+            "请确认没有其它进程在写这个库，或手动清理后重新导入。")
+    if not counts:
+        raise SystemExit("导入后库里没有任何菜品，请检查 CSV 是否为空。")
+
+
+def _report_db(repo, db_path: str) -> None:
+    """打印库内来源分布与启动方式。"""
+    counts = Counter(dish.source.value for dish in repo.list_dishes())
+    survey = counts.get(SURVEY, 0)
     demo = counts.get(DishSource.DEMO.value, 0)
     takeout = counts.get(DishSource.TAKEOUT.value, 0)
     print(f"库内现有 {sum(counts.values())} 道菜 / {len(repo.list_venues())} 个就餐点："
           f"SURVEY {survey}、DEMO {demo}、TAKEOUT {takeout}")
-    if demo or takeout:
-        print(f"注意：库里还有 {demo + takeout} 道演示菜（DEMO {demo} / TAKEOUT {takeout}），"
-              "首页会一起显示。要只保留调研数据，先删库再重新导入：")
-        print(f"  del {db_path}")
     print(f"启动：python run.py --real all --db {db_path}")
     print("（--real all 只读 SQLite，不补演示数据；首页与管理后台见到的就是库里这些菜。）")
 
@@ -213,11 +256,19 @@ def main() -> None:
     repo = SqliteRepository(args.db)
     repo.initialize(seed.CAMPUSES, (), (), ())
     validate_campuses(venues, {c.id for c in repo.list_campuses()})
+
+    # 所有校验通过后才动数据：清早了一旦 CSV 有问题就白删。
+    removed_dishes, removed_reviews, removed_venues = purge_demo_data(repo)
+    if removed_dishes or removed_venues:
+        print(f"清理演示数据：{removed_dishes} 道菜、{removed_reviews} 条评价、"
+              f"{removed_venues} 个空出来的演示窗口（seed 的 DEMO / TAKEOUT）")
+
     print(f"读取 {len(rows)} 行：{len(venues)} 个就餐点，{len(dishes)} 道菜")
     for venue in venues:
         repo.save_venue(venue)
     for dish in dishes:
         repo.save_dish(dish)
+    ensure_survey_only(repo)
     print(f"已写入 {args.db}。同一个 dish_id 是覆盖写，重复导入不会产生重复菜；"
           "启动后可在管理后台看到。")
     _report_db(repo, args.db)
