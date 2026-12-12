@@ -116,8 +116,12 @@ def main() -> None:
     if not seed_demo and not system.repo.list_dishes():
         print("数据库暂无菜品。请先导入调研 CSV，再用 --db 指向导入后的 SQLite 文件。")
         survey_db_path = "data/campus_eats.db" if args.db == ":memory:" else args.db
-        print('  python tools/import_survey.py surveys/ms-west-canteen-2026-12.csv '
-              f'--db "{survey_db_path}"')
+        for survey_name in (
+            "ms-west-canteen-2026-12.csv",
+            "马房山东院临桂苑-固定价导入.csv",
+            "马房山东院莘子苑-固定价导入.csv",
+        ):
+            print(f'  python tools/import_survey.py "surveys/{survey_name}" --db "{survey_db_path}"')
     candidates = lan_ips() if args.lan else []
     host = "0.0.0.0" if args.lan else "127.0.0.1"
     url = f"http://127.0.0.1:{args.port}"

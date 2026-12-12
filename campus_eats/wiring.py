@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from campus_eats.decision.interfaces import DecisionService, VoteResolution, VoteService
-from campus_eats.model import Clock, Decision, Repository, SystemClock, VoteRoom, seed
+from campus_eats.model import (Clock, Decision, Repository, SystemClock, VoteRoom,
+                               demo_seed, seed)
 from campus_eats.testing import reference as ref
 
 COMPONENTS = ("repository", "catalog", "reviews", "decision", "vote", "stats")
@@ -91,9 +92,14 @@ def build(real=frozenset(), *, db_path: str = "data/campus_eats.db",
     else:
         repo = ref.MemoryRepository()
     if seed_demo:
-        repo.initialize(seed.CAMPUSES, seed.VENUES, seed.DISHES, seed.REVIEWS)
+        repo.initialize(
+            seed.CAMPUSES,
+            demo_seed.VENUES,
+            demo_seed.DISHES,
+            demo_seed.REVIEWS,
+        )
     else:
-        repo.initialize(seed.CAMPUSES, (), ())
+        repo.initialize(seed.CAMPUSES)
 
     reviews = (ReviewServiceImpl if "reviews" in real else ref.RefReviewService)(repo, clock)
     catalog = (CatalogServiceImpl if "catalog" in real else ref.RefCatalogService)(
