@@ -12,7 +12,7 @@ import pytest
 from flask import Flask
 
 import run
-from campus_eats.model import DecisionFilters, DishSource, MealPeriod, seed
+from campus_eats.model import DecisionFilters, DishSource, MealPeriod, demo_seed
 from campus_eats.web.api import create_app
 from campus_eats.wiring import COMPONENTS, build
 from tests.helpers import options
@@ -95,8 +95,8 @@ def test_build_without_demo_data_preserves_imported_records(tmp_path):
     assert system.repo.list_dishes() == []
     assert system.repo.list_reviews() == []
 
-    venue = replace(seed.VENUES[0], id="ms_survey_window")
-    dish = replace(seed.DISHES[0], id="ms_survey_dish", venue_id=venue.id,
+    venue = replace(demo_seed.VENUES[0], id="ms_survey_window")
+    dish = replace(demo_seed.DISHES[0], id="ms_survey_dish", venue_id=venue.id,
                    source=DishSource.SURVEY)
     system.repo.save_venue(venue)
     system.repo.save_dish(dish)
@@ -109,9 +109,9 @@ def test_build_without_demo_data_preserves_imported_records(tmp_path):
     assert draw.json["winner"]["dish"]["source"] == "SURVEY"
 
 
-@pytest.mark.parametrize("mode", ["", "decision,vote", "all"])
+@pytest.mark.parametrize("mode", ["", "decision,vote", "repository", "all"])
 def test_cli_startup_chooses_the_documented_data_mode(mode, tmp_path, monkeypatch, capsys):
-    db_path = str(tmp_path / "new.db")
+    db_path = str(tmp_path / "new survey.db")
     argv = ["run.py", "--db", db_path]
     if mode:
         argv += ["--real", mode]
@@ -132,6 +132,12 @@ def test_cli_startup_chooses_the_documented_data_mode(mode, tmp_path, monkeypatc
     run.main()
     stdout = capsys.readouterr().out
     if mode == "all":
-        assert "tools/import_survey.py" in stdout and db_path in stdout
+        for survey_path in (
+            "surveys/ms-west-canteen-2026-12.csv",
+            "surveys/马房山东院临桂苑-固定价导入.csv",
+            "surveys/马房山东院莘子苑-固定价导入.csv",
+        ):
+            assert (run.ROOT / survey_path).is_file()
+            assert f'python tools/import_survey.py "{survey_path}" --db "{db_path}"' in stdout
     else:
         assert "tools/import_survey.py" not in stdout
