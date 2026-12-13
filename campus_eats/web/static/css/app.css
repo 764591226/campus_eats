@@ -5,9 +5,9 @@
   align-items: start;
 }
 
-.panel-filters { position: sticky; top: 18px; }
+.panel-filters { position: static; }
 
-.panel-result { min-height: 460px; display: grid; gap: var(--space-5); }
+.panel-result { display: grid; gap: var(--space-5); }
 
 .panel-history { grid-column: 1; }
 .panel-vote { grid-column: 2; }
