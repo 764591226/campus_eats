@@ -6,6 +6,8 @@ const $ = (sel) => document.querySelector(sel);
 
 const OPERATOR_KEY = "campus_eats_operator";
 const SOURCE_LABELS = { DEMO: "演示", SURVEY: "调研", TAKEOUT: "外卖" };
+/* 后台列表分页：菜品 / 窗口全量渲染会把页面拉长到几千像素，右栏表单被挤出视口 */
+const PAGE_SIZE = { dishes: 20, reviews: 10 };
 
 const state = {
   campuses: [],
@@ -15,6 +17,9 @@ const state = {
   venueNames: new Map(),
   venueCampus: new Map(),
   dishNames: new Map(),
+  dishPage: 1,
+  reviewPage: 1,
+  reviewList: [],
   editingDish: null,
   editingVenue: null,
 };
@@ -31,8 +36,10 @@ const els = {
   statBallots: $("#statBallots"),
   topDishes: $("#topDishes"),
   dishesBody: $("#dishesBody"),
+  dishesPager: $("#dishesPager"),
   venuesBody: $("#venuesBody"),
   reviews: $("#adminReviews"),
+  reviewsPager: $("#reviewsPager"),
   adminMessage: $("#adminMessage"),
   reviewMessage: $("#reviewMessage"),
   reviewDishFilter: $("#reviewDishFilter"),
@@ -140,13 +147,39 @@ function emptyRow(colspan, text) {
   return tr;
 }
 
+/* 分页条：共 N 条 · 第 x/y 页 + 上一页 / 下一页 */
+function renderPager(node, total, page, size, onChange) {
+  if (!node) return;
+  clear(node);
+  const pages = Math.max(1, Math.ceil(total / size));
+  node.appendChild(el("span", null, `共 ${total} 条 · 第 ${page}/${pages} 页`));
+
+  const prev = el("button", "btn btn-small btn-ghost", "上一页");
+  prev.type = "button";
+  prev.disabled = page <= 1;
+  prev.addEventListener("click", () => onChange(page - 1));
+
+  const next = el("button", "btn btn-small btn-ghost", "下一页");
+  next.type = "button";
+  next.disabled = page >= pages;
+  next.addEventListener("click", () => onChange(page + 1));
+
+  node.appendChild(prev);
+  node.appendChild(next);
+}
+
 function renderDishes() {
   clear(els.dishesBody);
   if (!state.dishes.length) {
     els.dishesBody.appendChild(emptyRow(8, "还没有菜品。先在上方表单添加一道。"));
+    clear(els.dishesPager);
     return;
   }
-  for (const dish of state.dishes) {
+  const dishSize = PAGE_SIZE.dishes;
+  const dishPages = Math.max(1, Math.ceil(state.dishes.length / dishSize));
+  state.dishPage = Math.min(Math.max(1, state.dishPage), dishPages);
+  const dishStart = (state.dishPage - 1) * dishSize;
+  for (const dish of state.dishes.slice(dishStart, dishStart + dishSize)) {
     const tr = document.createElement("tr");
     tr.appendChild(el("td", null, dish.name));
     tr.appendChild(el("td", null,
@@ -179,6 +212,8 @@ function renderDishes() {
     tr.appendChild(actions);
     els.dishesBody.appendChild(tr);
   }
+  renderPager(els.dishesPager, state.dishes.length, state.dishPage, dishSize,
+    (page) => { state.dishPage = page; renderDishes(); });
 }
 
 function renderVenues() {
@@ -209,12 +244,18 @@ function renderVenues() {
 }
 
 function renderReviews(reviews) {
+  state.reviewList = reviews;
   clear(els.reviews);
   if (!reviews.length) {
     els.reviews.appendChild(el("p", "hint", "还没有评价。"));
+    clear(els.reviewsPager);
     return;
   }
-  for (const review of reviews) {
+  const reviewSize = PAGE_SIZE.reviews;
+  const reviewPages = Math.max(1, Math.ceil(reviews.length / reviewSize));
+  state.reviewPage = Math.min(Math.max(1, state.reviewPage), reviewPages);
+  const reviewStart = (state.reviewPage - 1) * reviewSize;
+  for (const review of reviews.slice(reviewStart, reviewStart + reviewSize)) {
     const item = el("div", "review-admin-item");
     const head = el("div", "review-admin-head");
     const left = el("span");
@@ -237,6 +278,8 @@ function renderReviews(reviews) {
     item.appendChild(actions);
     els.reviews.appendChild(item);
   }
+  renderPager(els.reviewsPager, reviews.length, state.reviewPage, reviewSize,
+    (page) => { state.reviewPage = page; renderReviews(state.reviewList); });
 }
 
 function refreshMaps() {
@@ -574,7 +617,10 @@ $("#refreshVenues").addEventListener("click", async () => {
   await reloadDishes();
 });
 $("#refreshReviews").addEventListener("click", refreshReviews);
-els.reviewDishFilter.addEventListener("change", refreshReviews);
+els.reviewDishFilter.addEventListener("change", () => {
+  state.reviewPage = 1;
+  refreshReviews();
+});
 $("#refreshStats").addEventListener("click", loadSummary);
 els.statCampus.addEventListener("change", loadSummary);
 els.statRange.addEventListener("change", loadSummary);
