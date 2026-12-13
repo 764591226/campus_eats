@@ -5,6 +5,16 @@
   align-items: start;
 }
 
+/* 关键：栅格子项默认 min-width:auto，表格里的 nowrap 内容会把轨道撑破，
+   右栏表单因此压到左栏表格上（截图里「编辑 / 下架」被切掉就是这个问题）。
+   显式 min-width:0 让子项可以收缩，溢出交给 .table-wrap 自己滚。 */
+.admin-col,
+.admin-col > .card,
+.form-grid > .field,
+.admin-grid > .card {
+  min-width: 0;
+}
+
 .admin-col { display: grid; gap: var(--space-5); }
 
 .stat-grid {

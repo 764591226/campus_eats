@@ -41,6 +41,7 @@ const els = {
   reviews: $("#adminReviews"),
   reviewsPager: $("#reviewsPager"),
   adminMessage: $("#adminMessage"),
+  operatorHint: $("#operatorHint"),
   reviewMessage: $("#reviewMessage"),
   reviewDishFilter: $("#reviewDishFilter"),
   dishMessage: $("#dishMessage"),
@@ -597,12 +598,26 @@ async function refreshReviews() {
 function loadOperator() {
   try {
     const saved = localStorage.getItem(OPERATOR_KEY);
-    if (saved) els.operator.value = saved;
+    if (saved) {
+      els.operator.value = saved;
+      setMessage(els.operatorHint, "已恢复上次填写的操作人", "ok");
+    }
   } catch { /* 隐私模式 */ }
 }
 
+let operatorHintTimer = null;
+
 function saveOperator() {
   try { localStorage.setItem(OPERATOR_KEY, els.operator.value); } catch { /* 忽略 */ }
+  // 输入时就给可见反馈，否则用户不知道“填完生效了没有”
+  if (!els.operatorHint) return;
+  if (!els.operator.value.trim()) {
+    setMessage(els.operatorHint, "还没填，增改会被拦住", "error");
+    return;
+  }
+  setMessage(els.operatorHint, "已保存", "ok");
+  clearTimeout(operatorHintTimer);
+  operatorHintTimer = setTimeout(() => setMessage(els.operatorHint, ""), 2000);
 }
 
 els.addDishBtn.addEventListener("click", saveDish);
