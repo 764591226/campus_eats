@@ -24,6 +24,7 @@
   </header>
 
   <main class="page grid-main">
+    <div class="grid-col grid-col-left">
     <section class="card panel-filters">
       <div class="section-head">
         <h2>设条件</h2>
@@ -117,6 +118,18 @@
       <p class="message" id="filterMessage" role="status" aria-live="polite"></p>
     </section>
 
+    <section class="card panel-history">
+      <div class="section-head">
+        <h2>最近抽到过</h2>
+        <span class="hint" id="historyHint">本浏览器最新 8 条</span>
+      </div>
+      <div class="history-list" id="historyList" role="status" aria-live="polite">
+        <p class="hint">加载中……</p>
+      </div>
+    </section>
+    </div>
+
+    <div class="grid-col grid-col-right">
     <section class="card panel-result">
       <div class="wheel-stage" id="wheelStage" data-mode="WHEEL">
         <span class="wheel-pointer" aria-hidden="true"></span>
@@ -196,16 +209,6 @@
       </article>
     </section>
 
-    <section class="card panel-history">
-      <div class="section-head">
-        <h2>最近抽到过</h2>
-        <span class="hint" id="historyHint">本浏览器最新 8 条</span>
-      </div>
-      <div class="history-list" id="historyList" role="status" aria-live="polite">
-        <p class="hint">加载中……</p>
-      </div>
-    </section>
-
     <section class="card panel-vote" id="vote-panel">
       <div class="section-head">
         <h2>拉同学投票</h2>
@@ -247,6 +250,7 @@
         <a class="btn btn-ghost btn-small" id="openLink" href="#">打开</a>
       </div>
     </section>
+    </div>
   </main>
 
   <script src="/static/js/api.js"></script>
