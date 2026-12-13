@@ -13,9 +13,12 @@
 - 会**写入**目标实例的数据（抽签历史、评价、投票、测试菜品 / 窗口），所以建议对着一次性实例跑，
   例如 `python run.py --port 3291 --db data/acc.db`，别对着演示库跑；
 - 覆盖的是「行为是否正确」，M-08（360px 布局）与 M-09（断网提示）仍需人工目视；
+- 每次运行用带随机后缀的作者（`验收F-xxxx`），因此可以对同一实例重复跑；
+  仍建议对一次性实例跑，因为它会写入抽签历史与测试菜品 / 窗口；
 - 结论要由人签字，脚本只提供证据（docs/07 §1 红线 2）。
 """
 import json
+import random
 import sys
 import urllib.error
 import urllib.request
@@ -23,6 +26,12 @@ import urllib.request
 BASE = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].startswith("http") \
     else "http://127.0.0.1:3200"
 rows = []
+
+# 每次运行的随机后缀：避免对同一实例重复跑时，M-06 / M-07 撞上
+# 「同作者 + 同菜 + 同自然日」的限流（429），把 M-07 的预期结果污染成 M-06 的失败
+_RUN = "%04x" % random.getrandbits(16)
+AUTHOR = "验收F-" + _RUN
+XSS_AUTHOR = "验收X-" + _RUN
 
 
 def call(method, path, body=None):
@@ -53,11 +62,19 @@ def record(item, ok, note, manual=False):
 
 
 # ---------------- M-01 首页元素 ----------------
+# 注意：「还没抽过」等空态由 app.js 渲染（app.js:479），静态 HTML 里查不到，
+# 所以这里断言结构 + 历史接口可用；像素与文案仍归人工目视（M-08 / M-09）
 st, html = call("GET", "/")
-need = ["校区", "时段", "人均预算", "想吃", "不吃辣", "跳过最近", "先设条件", "还没抽过", "拉同学投票"]
+need = ["校区", "时段", "人均预算", "想吃", "不吃辣", "跳过最近", "先设条件",
+        "拉同学投票", "resultEmpty", "historyList"]
 missing = [k for k in need if k not in html]
-record("M-01", st == 200 and not missing,
-       "GET / = %d；关键元素齐全" % st if not missing else "缺：%s" % missing)
+st_h, hist = jcall("GET", "/api/decisions?limit=8")
+hist_ok = st_h == 200 and isinstance(hist, list)
+record("M-01", st == 200 and not missing and hist_ok,
+       "GET / = %d，结构齐全（空态 / 历史由 JS 渲染）；历史接口 %s 返回 %s 条"
+       % (st, st_h, len(hist) if isinstance(hist, list) else "?"))
+if missing:
+    rows[-1] = ("M-01", "不通过", "缺静态元素：%s" % missing)
 
 # ---------------- M-02 筛选 ----------------
 bad = []
@@ -115,14 +132,14 @@ record("M-05", ok_ex and isinstance(hist, list) and len(hist) >= 8,
 dishes = jcall("GET", "/api/dishes")[1]
 d0 = dishes[0]["id"]
 st, rev = jcall("POST", "/api/reviews",
-                {"dish_id": d0, "rating": 5, "comment": "验收用评价", "author": "验收F"})
+                {"dish_id": d0, "rating": 5, "comment": "验收用评价", "author": AUTHOR})
 st2, summ = jcall("GET", "/api/dishes/%s/rating" % d0)
 record("M-06", st == 201 and summ.get("count", 0) >= 1,
        "评价 201；%s 现在 count=%s average=%s" % (d0, summ.get("count"), summ.get("average")))
 
 # ---------------- M-07 同日限流 ----------------
 st, err = jcall("POST", "/api/reviews",
-                {"dish_id": d0, "rating": 4, "comment": "再评一次", "author": "验收F"})
+                {"dish_id": d0, "rating": 4, "comment": "再评一次", "author": AUTHOR})
 code = err.get("error", {}).get("code") if isinstance(err, dict) else None
 record("M-07", st == 429 and code == "RATE_LIMITED", "HTTP %s code=%s" % (st, code))
 
@@ -134,7 +151,7 @@ record("M-09", False, "需人工：DevTools 切 Offline 后点抽签，看是否
 
 # ---------------- M-10 创建投票 ----------------
 st, room = jcall("POST", "/api/votes",
-                 {"title": "验收投票", "minutes": 30, "creator": "验收F",
+                 {"title": "验收投票", "minutes": 30, "creator": AUTHOR,
                   "options": [{"option_id": "a", "label": "南湖食堂"},
                               {"option_id": "b", "label": "东院食堂"}]})
 code_ = room.get("code") if isinstance(room, dict) else None
@@ -166,7 +183,7 @@ record("M-14", res.get("tie") is True and len(res.get("winners", [])) == 2,
        "各 1 票时 tie=%s，winners=%s（不误报单独获胜）" % (res.get("tie"), res.get("winners")))
 
 # ---------------- M-15 结束 / 不存在 ----------------
-st, closed = jcall("POST", "/api/votes/%s/close" % code_, {"operator": "验收F"})
+st, closed = jcall("POST", "/api/votes/%s/close" % code_, {"operator": AUTHOR})
 st2, nf = jcall("GET", "/api/votes/ZZZZZZ")
 nfcode = nf.get("error", {}).get("code") if isinstance(nf, dict) else None
 status_ok = closed.get("room", {}).get("status") == "CLOSED"
@@ -196,7 +213,7 @@ record("M-17", st1 == 201 and st2 == 201 and len(same) == 1 and same[0]["price_f
 
 # ---------------- M-18 下架 ----------------
 jcall("POST", "/api/admin/dishes/f_acc_dish/availability",
-      {"available": False, "operator": "验收F"})
+      {"available": False, "operator": AUTHOR})
 pub = [d["id"] for d in jcall("GET", "/api/dishes")[1]]
 adm = [d["id"] for d in jcall("GET", "/api/dishes?include_unavailable=1")[1]]
 record("M-18", "f_acc_dish" not in pub and "f_acc_dish" in adm,
@@ -213,7 +230,7 @@ record("M-19", st == 201 and "f_acc_venue" in names, "201，/api/venues 已包�
 # ---------------- M-20 删评价 + 缺操作人 ----------------
 reviews = jcall("GET", "/api/admin/reviews?limit=100")[1]
 rid = reviews[0]["review_id"] if reviews else None
-st, _ = jcall("POST", "/api/admin/reviews/%s/delete" % rid, {"operator": "验收F"})
+st, _ = jcall("POST", "/api/admin/reviews/%s/delete" % rid, {"operator": AUTHOR})
 st2, err = jcall("POST", "/api/admin/dishes/f_acc_dish/availability", {"available": True})
 errcode = err.get("error", {}).get("code") if isinstance(err, dict) else None
 after = jcall("GET", "/api/admin/reviews?limit=100")[1]
@@ -236,7 +253,7 @@ record("M-21", all_sum["decision_count"] >= nh_sum["decision_count"]
 # 昵称上限 20 字，所以载荷放评论（≤200 字）；前端渲染评论也用 textContent
 payload = '<img src=x onerror=alert(1)>'
 st, rev = jcall("POST", "/api/reviews",
-                {"dish_id": dishes[1]["id"], "rating": 3, "comment": payload, "author": "验收XSS"})
+                {"dish_id": dishes[1]["id"], "rating": 3, "comment": payload, "author": XSS_AUTHOR})
 st2, nf = jcall("GET", "/api/dishes/no_such_dish")
 nfcode = nf.get("error", {}).get("code") if isinstance(nf, dict) else None
 echo_ok = isinstance(rev, dict) and rev.get("comment") == payload
@@ -247,6 +264,8 @@ record("M-22", st == 201 and echo_ok and st2 == 404 and nfcode == "NOT_FOUND",
 # ---------------- 输出 ----------------
 lines = ["%-6s %-6s %s" % ("item", "result", "evidence"), "-" * 100]
 for item, verdict, note in rows:
+    if verdict == "不通过":
+        note = "未通过：" + note
     lines.append("%-6s %-6s %s" % (item, verdict, note))
 passed = sum(1 for _, v, _ in rows if v == "通过")
 failed = sum(1 for _, v, _ in rows if v == "不通过")
