@@ -5,6 +5,16 @@
   align-items: start;
 }
 
+/* 关键：栅格子项默认 min-width:auto，表格里的 nowrap 内容会把轨道撑破，
+   右栏表单因此压到左栏表格上（截图里「编辑 / 下架」被切掉就是这个问题）。
+   显式 min-width:0 让子项可以收缩，溢出交给 .table-wrap 自己滚。 */
+.admin-col,
+.admin-col > .card,
+.form-grid > .field,
+.admin-grid > .card {
+  min-width: 0;
+}
+
 .admin-col { display: grid; gap: var(--space-5); }
 
 .stat-grid {
@@ -59,6 +69,36 @@ input.readonly {
 .table-wrap tr:hover td {
   background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
+
+/* 菜品 / 窗口表格限高：库里已有 340+ 道菜，不限高会把页面拉得很长、
+   右栏表单被挤到视口外。表头用 sticky 保持可见。 */
+.table-wrap {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+/* 分页条 */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.pager:empty { display: none; }
+
+.pager .btn { min-width: 72px; }
 
 .stat {
   background: var(--surface-2);
